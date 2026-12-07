@@ -1,0 +1,582 @@
+{
+	"id": "006f2def-aabf-48af-8aa9-ce66807442cf",
+	"prevId": "00000000-0000-0000-0000-000000000000",
+	"version": "7",
+	"dialect": "postgresql",
+	"tables": {
+		"public.accounts": {
+			"name": "accounts",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "serial",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"bank": {
+					"name": "bank",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"iban": {
+					"name": "iban",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"name": {
+					"name": "name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"type": {
+					"name": "type",
+					"type": "account_type",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'checking'"
+				},
+				"currency": {
+					"name": "currency",
+					"type": "char(3)",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'EUR'"
+				},
+				"is_own": {
+					"name": "is_own",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"accounts_iban_unique": {
+					"name": "accounts_iban_unique",
+					"nullsNotDistinct": false,
+					"columns": ["iban"]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.balances": {
+			"name": "balances",
+			"schema": "",
+			"columns": {
+				"account_id": {
+					"name": "account_id",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"date": {
+					"name": "date",
+					"type": "date",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"balance_cents": {
+					"name": "balance_cents",
+					"type": "bigint",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"source": {
+					"name": "source",
+					"type": "balance_source",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"balances_account_id_accounts_id_fk": {
+					"name": "balances_account_id_accounts_id_fk",
+					"tableFrom": "balances",
+					"tableTo": "accounts",
+					"columnsFrom": ["account_id"],
+					"columnsTo": ["id"],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {
+				"balances_account_id_date_pk": {
+					"name": "balances_account_id_date_pk",
+					"columns": ["account_id", "date"]
+				}
+			},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.import_batches": {
+			"name": "import_batches",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "serial",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"bank": {
+					"name": "bank",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"filename": {
+					"name": "filename",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"file_hash": {
+					"name": "file_hash",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"file": {
+					"name": "file",
+					"type": "bytea",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"row_count": {
+					"name": "row_count",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"inserted_count": {
+					"name": "inserted_count",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"duplicate_count": {
+					"name": "duplicate_count",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"skipped_count": {
+					"name": "skipped_count",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"warnings": {
+					"name": "warnings",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'[]'::jsonb"
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"import_batches_file_hash_unique": {
+					"name": "import_batches_file_hash_unique",
+					"nullsNotDistinct": false,
+					"columns": ["file_hash"]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.import_profiles": {
+			"name": "import_profiles",
+			"schema": "",
+			"columns": {
+				"bank": {
+					"name": "bank",
+					"type": "text",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"default_account_id": {
+					"name": "default_account_id",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"import_profiles_default_account_id_accounts_id_fk": {
+					"name": "import_profiles_default_account_id_accounts_id_fk",
+					"tableFrom": "import_profiles",
+					"tableTo": "accounts",
+					"columnsFrom": ["default_account_id"],
+					"columnsTo": ["id"],
+					"onDelete": "set null",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.transactions": {
+			"name": "transactions",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "bigserial",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"account_id": {
+					"name": "account_id",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"batch_id": {
+					"name": "batch_id",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"raw_id": {
+					"name": "raw_id",
+					"type": "bigint",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"booking_date": {
+					"name": "booking_date",
+					"type": "date",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"value_date": {
+					"name": "value_date",
+					"type": "date",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"amount_cents": {
+					"name": "amount_cents",
+					"type": "bigint",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"currency": {
+					"name": "currency",
+					"type": "char(3)",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"counterparty_name": {
+					"name": "counterparty_name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"counterparty_iban": {
+					"name": "counterparty_iban",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"counterparty_bic": {
+					"name": "counterparty_bic",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"description": {
+					"name": "description",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"structured_reference": {
+					"name": "structured_reference",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"transaction_type": {
+					"name": "transaction_type",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"bank_reference": {
+					"name": "bank_reference",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"status": {
+					"name": "status",
+					"type": "transaction_status",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'booked'"
+				},
+				"status_reason": {
+					"name": "status_reason",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"balance_after_cents": {
+					"name": "balance_after_cents",
+					"type": "bigint",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"dedup_hash": {
+					"name": "dedup_hash",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {
+				"transactions_account_dedup_uq": {
+					"name": "transactions_account_dedup_uq",
+					"columns": [
+						{
+							"expression": "account_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "dedup_hash",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"transactions_account_date_idx": {
+					"name": "transactions_account_date_idx",
+					"columns": [
+						{
+							"expression": "account_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "booking_date",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"transactions_date_idx": {
+					"name": "transactions_date_idx",
+					"columns": [
+						{
+							"expression": "booking_date",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"transactions_counterparty_iban_idx": {
+					"name": "transactions_counterparty_iban_idx",
+					"columns": [
+						{
+							"expression": "counterparty_iban",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"transactions_account_id_accounts_id_fk": {
+					"name": "transactions_account_id_accounts_id_fk",
+					"tableFrom": "transactions",
+					"tableTo": "accounts",
+					"columnsFrom": ["account_id"],
+					"columnsTo": ["id"],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"transactions_batch_id_import_batches_id_fk": {
+					"name": "transactions_batch_id_import_batches_id_fk",
+					"tableFrom": "transactions",
+					"tableTo": "import_batches",
+					"columnsFrom": ["batch_id"],
+					"columnsTo": ["id"],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				},
+				"transactions_raw_id_transactions_raw_id_fk": {
+					"name": "transactions_raw_id_transactions_raw_id_fk",
+					"tableFrom": "transactions",
+					"tableTo": "transactions_raw",
+					"columnsFrom": ["raw_id"],
+					"columnsTo": ["id"],
+					"onDelete": "set null",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.transactions_raw": {
+			"name": "transactions_raw",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "bigserial",
+					"primaryKey": true,
+					"notNull": true
+				},
+				"batch_id": {
+					"name": "batch_id",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"row_number": {
+					"name": "row_number",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"data": {
+					"name": "data",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true
+				}
+			},
+			"indexes": {
+				"transactions_raw_batch_idx": {
+					"name": "transactions_raw_batch_idx",
+					"columns": [
+						{
+							"expression": "batch_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"transactions_raw_batch_id_import_batches_id_fk": {
+					"name": "transactions_raw_batch_id_import_batches_id_fk",
+					"tableFrom": "transactions_raw",
+					"tableTo": "import_batches",
+					"columnsFrom": ["batch_id"],
+					"columnsTo": ["id"],
+					"onDelete": "cascade",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		}
+	},
+	"enums": {
+		"public.account_type": {
+			"name": "account_type",
+			"schema": "public",
+			"values": ["checking", "savings", "investment", "cash", "credit"]
+		},
+		"public.balance_source": {
+			"name": "balance_source",
+			"schema": "public",
+			"values": ["bank", "calculated", "manual", "portfolio"]
+		},
+		"public.transaction_status": {
+			"name": "transaction_status",
+			"schema": "public",
+			"values": ["booked", "rejected"]
+		}
+	},
+	"schemas": {},
+	"sequences": {},
+	"roles": {},
+	"policies": {},
+	"views": {},
+	"_meta": {
+		"columns": {},
+		"schemas": {},
+		"tables": {}
+	}
+}
