@@ -1,0 +1,34 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fynancer
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fynancer}
+      POSTGRES_DB: fynancer
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - '127.0.0.1:5432:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U fynancer -d fynancer']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://fynancer:${POSTGRES_PASSWORD:-fynancer}@db:5432/fynancer
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      ORIGIN: ${ORIGIN:-http://localhost:3000}
+    ports:
+      - '3000:3000'
+
+volumes:
+  pgdata:
