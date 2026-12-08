@@ -1,21 +1,53 @@
 import { and, desc, eq, gte, ilike, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../db';
-import { accounts, transactions } from '../db/schema';
+import {
+	accounts,
+	categories,
+	transactionCategories,
+	transactions,
+	transfers,
+	transactionsRaw
+} from '../db/schema';
 
 export interface TransactionFilter {
 	accountId?: number;
 	from?: string;
 	to?: string;
 	search?: string;
+	/** A category id (includes its children), or "none" for uncategorised. */
+	category?: number | 'none';
+	/** Only income (in) or spending (out). */
+	direction?: 'in' | 'out';
 	page?: number;
 	pageSize?: number;
 }
+
+/** A booked transaction that is not a transfer between own accounts counts in totals. */
+export const countsInTotals = sql`(
+	${transactions.status} = 'booked'
+	and not exists (
+		select 1 from ${transactionCategories} tc join ${categories} c on c.id = tc.category_id
+		where tc.transaction_id = ${transactions.id} and c.kind = 'transfer'
+	)
+)`;
 
 function conditions(f: TransactionFilter): SQL | undefined {
 	const parts: (SQL | undefined)[] = [];
 	if (f.accountId) parts.push(eq(transactions.accountId, f.accountId));
 	if (f.from) parts.push(gte(transactions.bookingDate, f.from));
 	if (f.to) parts.push(lte(transactions.bookingDate, f.to));
+	if (f.direction === 'in') parts.push(sql`${transactions.amountCents} > 0`);
+	if (f.direction === 'out') parts.push(sql`${transactions.amountCents} < 0`);
+	if (f.category === 'none') {
+		parts.push(
+			sql`${transactions.status} = 'booked' and not exists (select 1 from ${transactionCategories} tc where tc.transaction_id = ${transactions.id})`
+		);
+	} else if (typeof f.category === 'number') {
+		parts.push(sql`exists (
+			select 1 from ${transactionCategories} tc join ${categories} c on c.id = tc.category_id
+			where tc.transaction_id = ${transactions.id} and (c.id = ${f.category} or c.parent_id = ${f.category})
+		)`);
+	}
 	if (f.search?.trim()) {
 		const q = `%${f.search.trim().replace(/[\\%_]/g, (c) => '\\' + c)}%`;
 		parts.push(
@@ -29,6 +61,23 @@ function conditions(f: TransactionFilter): SQL | undefined {
 	}
 	return parts.length ? and(...parts) : undefined;
 }
+
+/** Category label(s) per transaction: "Food › Groceries", or several for a split. */
+const categoryInfo = sql<
+	{ id: number; label: string; source: string; amountCents: number; kind: string }[] | null
+>`(
+	select json_agg(json_build_object(
+		'id', c.id,
+		'label', coalesce(p.name || ' › ', '') || c.name,
+		'source', tc.source,
+		'amountCents', tc.amount_cents,
+		'kind', c.kind
+	) order by tc.id)
+	from ${transactionCategories} tc
+	join ${categories} c on c.id = tc.category_id
+	left join ${categories} p on p.id = c.parent_id
+	where tc.transaction_id = ${transactions.id}
+)`;
 
 export async function listTransactions(db: Db, f: TransactionFilter) {
 	const pageSize = Math.min(f.pageSize ?? 100, 500);
@@ -51,7 +100,8 @@ export async function listTransactions(db: Db, f: TransactionFilter) {
 			transactionType: transactions.transactionType,
 			status: transactions.status,
 			statusReason: transactions.statusReason,
-			balanceAfterCents: transactions.balanceAfterCents
+			balanceAfterCents: transactions.balanceAfterCents,
+			categories: categoryInfo
 		})
 		.from(transactions)
 		.innerJoin(accounts, eq(accounts.id, transactions.accountId))
@@ -60,29 +110,69 @@ export async function listTransactions(db: Db, f: TransactionFilter) {
 		.limit(pageSize)
 		.offset((page - 1) * pageSize);
 
-	// Totals only count booked rows: refused payments never moved money.
+	// Totals skip refused payments and transfers between own accounts.
 	const [totals] = await db
 		.select({
 			count: sql<number>`count(*)::int`,
 			incomeCents:
-				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} > 0 and ${transactions.status} = 'booked'), 0)::bigint`.mapWith(
+				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} > 0 and ${countsInTotals}), 0)::bigint`.mapWith(
 					Number
 				),
 			expenseCents:
-				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} < 0 and ${transactions.status} = 'booked'), 0)::bigint`.mapWith(
+				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} < 0 and ${countsInTotals}), 0)::bigint`.mapWith(
 					Number
-				)
+				),
+			uncategorised: sql<number>`count(*) filter (where ${transactions.status} = 'booked' and not exists (select 1 from ${transactionCategories} tc where tc.transaction_id = ${transactions.id}))::int`
 		})
 		.from(transactions)
 		.where(where);
 
 	return {
-		rows,
+		rows: rows.map((r) => ({ ...r, categories: r.categories ?? [] })),
 		page,
 		pageSize,
 		total: totals.count,
 		pages: Math.max(1, Math.ceil(totals.count / pageSize)),
 		incomeCents: totals.incomeCents,
-		expenseCents: totals.expenseCents
+		expenseCents: totals.expenseCents,
+		uncategorised: totals.uncategorised
 	};
+}
+
+/** Everything about one transaction, for the detail page. */
+export async function getTransaction(db: Db, id: number) {
+	const [row] = await db
+		.select({
+			id: transactions.id,
+			accountId: transactions.accountId,
+			accountName: accounts.name,
+			bookingDate: transactions.bookingDate,
+			valueDate: transactions.valueDate,
+			amountCents: transactions.amountCents,
+			currency: transactions.currency,
+			counterpartyName: transactions.counterpartyName,
+			counterpartyIban: transactions.counterpartyIban,
+			counterpartyBic: transactions.counterpartyBic,
+			description: transactions.description,
+			structuredReference: transactions.structuredReference,
+			transactionType: transactions.transactionType,
+			bankReference: transactions.bankReference,
+			status: transactions.status,
+			statusReason: transactions.statusReason,
+			balanceAfterCents: transactions.balanceAfterCents,
+			raw: transactionsRaw.data,
+			categories: categoryInfo
+		})
+		.from(transactions)
+		.innerJoin(accounts, eq(accounts.id, transactions.accountId))
+		.leftJoin(transactionsRaw, eq(transactionsRaw.id, transactions.rawId))
+		.where(eq(transactions.id, id));
+	if (!row) return null;
+
+	const [transfer] = await db
+		.select({ id: transfers.id, status: transfers.status, reason: transfers.reason })
+		.from(transfers)
+		.where(or(eq(transfers.outTransactionId, id), eq(transfers.inTransactionId, id)));
+
+	return { ...row, categories: row.categories ?? [], transfer: transfer ?? null };
 }

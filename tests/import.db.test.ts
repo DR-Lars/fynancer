@@ -11,7 +11,11 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { createDb, type Db } from '../src/lib/server/db';
 import { importBankFile } from '../src/lib/server/services/imports';
 import { listTransactions } from '../src/lib/server/services/transactions';
-import { listAccounts } from '../src/lib/server/services/accounts';
+import { createAccount, listAccounts } from '../src/lib/server/services/accounts';
+import { ensureDefaultCategories, listCategories } from '../src/lib/server/services/categories';
+import { refreshDerived, setCategory, setSplit } from '../src/lib/server/services/categorize';
+import { saveRule } from '../src/lib/server/services/rules';
+import { listTransfers, rejectTransfer } from '../src/lib/server/services/transfers';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -29,6 +33,7 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 			sql`drop schema if exists public cascade; drop schema if exists drizzle cascade; create schema public;`
 		);
 		await migrate(db, { migrationsFolder: 'drizzle' });
+		await ensureDefaultCategories(db);
 	});
 	afterAll(async () => close?.());
 
@@ -119,5 +124,83 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 	it('searches descriptions and types', async () => {
 		const r = await listTransactions(db, { search: 'domicili' });
 		expect(r.total).toBe(98);
+	});
+
+	it('recognises transfers to an own account that is added by hand', async () => {
+		const kbc = (await listAccounts(db)).find((a) => a.iban === 'BE12345678912345')!;
+		const before = await listTransactions(db, { accountId: kbc.id, pageSize: 1 });
+		await createAccount(db, {
+			bank: 'other',
+			name: 'Savings',
+			iban: 'BE86 1234 5678 9123',
+			type: 'savings'
+		});
+		const r = await refreshDerived(db);
+		expect(r.confirmed).toBeGreaterThan(40);
+		const after = await listTransactions(db, { accountId: kbc.id, pageSize: 1 });
+		// Transfers drop out of income and spending.
+		expect(after.incomeCents).toBeLessThan(before.incomeCents);
+		expect(after.expenseCents).toBeGreaterThan(before.expenseCents);
+		// Only spending to other parties is left on this account.
+		const other = await listTransactions(db, {
+			accountId: kbc.id,
+			category: 'none',
+			pageSize: 500
+		});
+		expect(other.rows.every((t) => t.counterpartyIban !== 'BE86123456789123')).toBe(true);
+	});
+
+	it('applies rules, but never over a manual choice', async () => {
+		const cats = await listCategories(db);
+		const streaming = cats.find((c) => c.label === 'Subscriptions › Streaming')!;
+		const software = cats.find((c) => c.label === 'Subscriptions › Software')!;
+		await saveRule(db, null, {
+			name: 'Streaming',
+			priority: 10,
+			enabled: true,
+			categoryId: streaming.id,
+			conditions: { counterpartyIban: 'NL94DEUT7023221035' }
+		});
+		const r = await refreshDerived(db);
+		expect(r.categorised).toBe(8);
+		const hits = await listTransactions(db, { category: streaming.id });
+		expect(hits.total).toBe(8);
+
+		await setCategory(db, [hits.rows[0].id], software.id);
+		await refreshDerived(db);
+		expect((await listTransactions(db, { category: streaming.id })).total).toBe(7);
+		const manual = await listTransactions(db, { category: software.id });
+		expect(manual.rows[0].categories[0]).toMatchObject({ id: software.id, source: 'manual' });
+	});
+
+	it('splits a transaction over categories', async () => {
+		const cats = await listCategories(db);
+		const groceries = cats.find((c) => c.label === 'Food › Groceries')!;
+		const household = cats.find((c) => c.label === 'Shopping › Household')!;
+		const t = (
+			await listTransactions(db, { search: '', direction: 'out', category: 'none', pageSize: 1 })
+		).rows[0];
+		await expect(
+			setSplit(db, t.id, [
+				{ categoryId: groceries.id, amountCents: -1 },
+				{ categoryId: household.id, amountCents: -1 }
+			])
+		).rejects.toThrow(/add up/);
+		await setSplit(db, t.id, [
+			{ categoryId: groceries.id, amountCents: t.amountCents + 100 },
+			{ categoryId: household.id, amountCents: -100 }
+		]);
+		const after = (await listTransactions(db, { category: household.id })).rows.find(
+			(r) => r.id === t.id
+		)!;
+		expect(after.categories).toHaveLength(2);
+	});
+
+	it('remembers a rejected transfer', async () => {
+		const [first] = (await listTransfers(db)).filter((t) => t.status === 'confirmed');
+		await rejectTransfer(db, first.id);
+		const r = await refreshDerived(db);
+		expect((await listTransfers(db)).some((t) => t.id === first.id)).toBe(false);
+		expect(r.confirmed).toBeGreaterThan(0);
 	});
 });
