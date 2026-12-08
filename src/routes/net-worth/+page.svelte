@@ -11,7 +11,7 @@
 			timeZone: 'UTC'
 		});
 	const latest = $derived(data.points.at(-1));
-	const unknown = $derived(data.series.filter((s) => !s.known));
+	const unknown = $derived(data.series.filter((s) => !s.known && !s.business));
 	const totalCost = $derived(data.positions.reduce((s, p) => s + (p.costCents ?? 0), 0));
 	const totalValue = $derived(data.positions.reduce((s, p) => s + p.marketValueCents, 0));
 	const qty = (v: string | null) =>
@@ -67,7 +67,7 @@
 				{#each data.series as s (s.name)}
 					<tr class="border-t border-slate-100">
 						<td class="py-2">{s.name}</td>
-						<td class="text-slate-500">{s.type}</td>
+						<td class="text-slate-500">{s.business ? 'business · not counted' : s.type}</td>
 						<td class="text-right tabular-nums">
 							{#if s.latest !== null && s.latest !== undefined}{formatCents(
 									s.latest
@@ -99,12 +99,12 @@
 					>
 				</thead>
 				<tbody>
-					{#each data.positions as p (p.symbol)}
+					{#each data.positions as p (`${p.accountId}-${p.symbol}`)}
 						{@const ret = p.costCents ? (p.marketValueCents - p.costCents) / p.costCents : null}
 						<tr class="border-t border-slate-100">
 							<td class="py-2"
 								>{p.name}<span class="block text-xs text-slate-400"
-									>{p.symbol} · {formatDate(p.date)}</span
+									>{p.symbol} · {p.accountName} · {formatDate(p.date)}</span
 								></td
 							>
 							<td class="pl-3 text-right whitespace-nowrap tabular-nums">{qty(p.quantity)}</td>
