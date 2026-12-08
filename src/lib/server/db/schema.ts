@@ -14,8 +14,12 @@ import {
 	customType,
 	uniqueIndex,
 	index,
-	primaryKey
+	primaryKey,
+	real,
+	check,
+	type AnyPgColumn
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
 	dataType() {
@@ -140,4 +144,144 @@ export const balances = pgTable(
 		source: balanceSource('source').notNull()
 	},
 	(t) => [primaryKey({ columns: [t.accountId, t.date] })]
+);
+
+// ---------------------------------------------------------------------------
+// Categories, rules and transfers (work order 1.4 – 1.6)
+// ---------------------------------------------------------------------------
+
+/** expense / income count in totals; transfer (between own accounts) never does. */
+export const categoryKind = pgEnum('category_kind', ['expense', 'income', 'transfer']);
+
+/** How a category got onto a transaction. Manual always wins and is never overwritten. */
+export const assignmentSource = pgEnum('assignment_source', [
+	'manual',
+	'rule',
+	'transfer',
+	'similarity',
+	'llm'
+]);
+
+export const categories = pgTable(
+	'categories',
+	{
+		id: serial('id').primaryKey(),
+		parentId: integer('parent_id').references((): AnyPgColumn => categories.id, {
+			onDelete: 'cascade'
+		}),
+		name: text('name').notNull(),
+		kind: categoryKind('kind').notNull(),
+		/** Stable key for built-in categories the code relies on (e.g. "internal-transfer"). */
+		systemKey: text('system_key').unique(),
+		sortOrder: integer('sort_order').notNull().default(0)
+	},
+	(t) => [uniqueIndex('categories_parent_name_uq').on(sql`coalesce(${t.parentId}, 0)`, t.name)]
+);
+
+export interface RuleConditions {
+	/** Only for this account. */
+	accountId?: number;
+	/** "in" = money coming in, "out" = going out. */
+	direction?: 'in' | 'out';
+	/** Exact counterparty IBAN (normalised, no spaces). */
+	counterpartyIban?: string;
+	/** Case-insensitive text that must appear in description or counterparty name. */
+	textContains?: string;
+	/** Exact Hello Bank "Type verrichting" etc. */
+	transactionType?: string;
+	/** Structured reference (12 digits). */
+	structuredReference?: string;
+	/** Absolute amount range in cents, inclusive. */
+	minAmountCents?: number;
+	maxAmountCents?: number;
+}
+
+export const rules = pgTable('rules', {
+	id: serial('id').primaryKey(),
+	name: text('name').notNull(),
+	/** Lower runs first; the first matching rule wins. */
+	priority: integer('priority').notNull().default(100),
+	enabled: boolean('enabled').notNull().default(true),
+	conditions: jsonb('conditions').$type<RuleConditions>().notNull(),
+	categoryId: integer('category_id')
+		.notNull()
+		.references(() => categories.id, { onDelete: 'cascade' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/**
+ * Category per transaction. Normally one row; several rows = a split, whose amounts add up
+ * to the transaction amount.
+ */
+export const transactionCategories = pgTable(
+	'transaction_categories',
+	{
+		id: bigserial('id', { mode: 'number' }).primaryKey(),
+		transactionId: bigint('transaction_id', { mode: 'number' })
+			.notNull()
+			.references(() => transactions.id, { onDelete: 'cascade' }),
+		categoryId: integer('category_id')
+			.notNull()
+			.references(() => categories.id, { onDelete: 'cascade' }),
+		amountCents: bigint('amount_cents', { mode: 'number' }).notNull(),
+		source: assignmentSource('source').notNull(),
+		ruleId: integer('rule_id').references(() => rules.id, { onDelete: 'set null' }),
+		confidence: real('confidence'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		index('transaction_categories_tx_idx').on(t.transactionId),
+		index('transaction_categories_cat_idx').on(t.categoryId)
+	]
+);
+
+export const transferStatus = pgEnum('transfer_status', ['confirmed', 'suggested']);
+
+/**
+ * Money moving between two of the user's own accounts. When only one side has been
+ * imported (the counterparty IBAN is an own account), the other side is null.
+ */
+export const transfers = pgTable(
+	'transfers',
+	{
+		id: serial('id').primaryKey(),
+		outTransactionId: bigint('out_transaction_id', { mode: 'number' })
+			.unique()
+			.references(() => transactions.id, { onDelete: 'cascade' }),
+		inTransactionId: bigint('in_transaction_id', { mode: 'number' })
+			.unique()
+			.references(() => transactions.id, { onDelete: 'cascade' }),
+		status: transferStatus('status').notNull(),
+		/** Confirmed by the user: kept when detection runs again. */
+		manual: boolean('manual').notNull().default(false),
+		/** Why it was matched, shown on the review page. */
+		reason: text('reason').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		check(
+			'transfers_has_side',
+			sql`${t.outTransactionId} is not null or ${t.inTransactionId} is not null`
+		)
+	]
+);
+
+/** Pairs the user rejected, so detection never proposes them again. */
+export const transferRejections = pgTable(
+	'transfer_rejections',
+	{
+		transactionId: bigint('transaction_id', { mode: 'number' })
+			.notNull()
+			.references(() => transactions.id, { onDelete: 'cascade' }),
+		otherTransactionId: bigint('other_transaction_id', { mode: 'number' }).references(
+			() => transactions.id,
+			{ onDelete: 'cascade' }
+		)
+	},
+	(t) => [
+		uniqueIndex('transfer_rejections_uq').on(
+			t.transactionId,
+			sql`coalesce(${t.otherTransactionId}, 0)`
+		)
+	]
 );
