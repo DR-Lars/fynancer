@@ -85,6 +85,15 @@ export async function importPortfolioFile(
 		}
 
 		// Snapshot of the holdings on the export date (replaces an earlier one of the same day).
+		// Funds sold since an earlier export of the same day must disappear too.
+		await tx
+			.delete(positionSnapshots)
+			.where(
+				and(
+					eq(positionSnapshots.accountId, account.id),
+					eq(positionSnapshots.date, parsed.snapshotDate)
+				)
+			);
 		for (const p of parsed.positions) {
 			const values = {
 				accountId: account.id,

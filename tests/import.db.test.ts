@@ -267,4 +267,18 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		expect(f.items.some((i) => i.label.startsWith('NL94') && i.date === '2026-12-20')).toBe(true);
 		expect(f.monthEnds).toHaveLength(3);
 	});
+
+	it('replaces a same-day portfolio snapshot completely', async () => {
+		const acc = (await listAccounts(db)).find((a) => a.name === 'Keytrade beleggingen')!;
+		const bytes = fixture('20261208_Portfolio_7637620.xlsx');
+		const s = await importPortfolioFile(db, {
+			filename: '20261208_Portfolio_7637620.xlsx',
+			bytes,
+			accountId: acc.id
+		});
+		expect(s.positions).toBe(4);
+		const pos = await currentPositions(db);
+		expect(pos).toHaveLength(4);
+		expect(pos.reduce((a, p) => a + p.marketValueCents, 0)).toBe(1347947);
+	});
 });

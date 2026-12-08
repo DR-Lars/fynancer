@@ -48,4 +48,28 @@ describe('Keytrade portfolio export', () => {
 		const symbols = new Set(p.positions.map((x) => x.symbol));
 		expect(p.transactions.every((t) => symbols.has(t.symbol))).toBe(true);
 	});
+
+	it('reads the real Keytrade export (namespace-prefixed XML, absolute paths, no transactions)', async () => {
+		const real = new Uint8Array(
+			readFileSync(new URL('./fixtures/20261208_Portfolio_7637620.xlsx', import.meta.url))
+		);
+		expect(await isKeytradePortfolio(real)).toBe(true);
+		const p = await parseKeytradePortfolio(real, '20261208_Portfolio_7637620.xlsx');
+		expect(p.snapshotDate).toBe('2026-12-08');
+		expect(p.transactions).toEqual([]);
+		expect(p.positions.map((x) => x.symbol)).toEqual([
+			'93502762',
+			'S79732001',
+			'S79702815',
+			'203975437'
+		]);
+		expect(p.positions[0]).toMatchObject({
+			quantity: '73.26',
+			averagePrice: '31.61051',
+			lastPrice: '53.27',
+			costCents: 231579,
+			marketValueCents: 390256
+		});
+		expect(p.positions.reduce((s, x) => s + x.marketValueCents, 0)).toBe(1347947);
+	});
 });
