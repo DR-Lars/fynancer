@@ -131,8 +131,46 @@ export async function accountEnvelopes(
 		)
 		.groupBy(transactions.accountId, sql`2`);
 
+	// Money moved into (or out of) an account whose own transactions aren't imported:
+	// only the other side exists, so count it here (e.g. pension savings paid from ING).
+	const oneSided = await db.execute<{
+		account_id: number;
+		month: string;
+		incoming: string;
+		outgoing: string;
+	}>(sql`
+		select tr.in_account_id as account_id, to_char(t.booking_date, 'YYYY-MM') as month,
+			-sum(t.amount_cents) as incoming, 0 as outgoing
+		from transfers tr join transactions t on t.id = tr.out_transaction_id
+		join accounts a_out on a_out.id = tr.out_account_id join accounts a_in on a_in.id = tr.in_account_id
+		where tr.in_transaction_id is null and tr.status = 'confirmed' and a_out.role <> a_in.role
+			and t.booking_date between ${from} and ${to}
+		group by 1, 2
+		union all
+		select tr.out_account_id, to_char(t.booking_date, 'YYYY-MM'), 0, -sum(t.amount_cents)
+		from transfers tr join transactions t on t.id = tr.in_transaction_id
+		join accounts a_out on a_out.id = tr.out_account_id join accounts a_in on a_in.id = tr.in_account_id
+		where tr.out_transaction_id is null and tr.status = 'confirmed' and a_out.role <> a_in.role
+			and t.booking_date between ${from} and ${to}
+		group by 1, 2
+	`);
+
 	const balances = await balanceSeries(db, months.map(monthEnd));
-	const byKey = new Map(flows.map((f) => [`${f.accountId}|${f.month}`, f]));
+	const byKey = new Map(flows.map((f) => [`${f.accountId}|${f.month}`, { ...f }]));
+	for (const o of oneSided) {
+		const key = `${o.account_id}|${o.month}`;
+		const f = byKey.get(key) ?? {
+			accountId: Number(o.account_id),
+			month: o.month,
+			inFromOwn: 0,
+			outToOwn: 0,
+			income: 0,
+			spent: 0
+		};
+		f.inFromOwn += Number(o.incoming);
+		f.outToOwn += Number(o.outgoing);
+		byKey.set(key, f);
+	}
 
 	return own.map((a) => {
 		const bal = balances.find((b) => b.accountId === a.id);
@@ -192,4 +230,63 @@ export async function putAsideByRole(db: Db, from: string, to: string) {
 		shortTerm: rows.find((r) => r.role === 'short_term')?.cents ?? 0,
 		longTerm: rows.find((r) => r.role === 'long_term')?.cents ?? 0
 	};
+}
+
+export interface PensionYear {
+	accountId: number;
+	name: string;
+	year: number;
+	paidCents: number;
+	payments: number;
+	capCents: number | null;
+	taxRatePct: number | null;
+	/** min(paid, cap) × rate. */
+	expectedTaxReductionCents: number | null;
+	remainingCents: number | null;
+}
+
+/**
+ * Pension savings per calendar year: what went in (transfers into the pension account, also
+ * when only the paying side is imported), against the tax-deductible cap.
+ */
+export async function pensionYears(db: Db, year: number): Promise<PensionYear[]> {
+	const pension = await db
+		.select({
+			id: accounts.id,
+			name: accounts.name,
+			cap: accounts.yearlyCapCents,
+			rate: accounts.taxRatePct
+		})
+		.from(accounts)
+		.where(and(eq(accounts.isOwn, true), eq(accounts.type, 'pension')));
+	const out: PensionYear[] = [];
+	for (const p of pension) {
+		const [r] = await db.execute<{ paid: string | null; n: string }>(sql`
+			select sum(amount) as paid, count(*) as n from (
+				select -t.amount_cents as amount from transfers tr join transactions t on t.id = tr.out_transaction_id
+				where tr.in_account_id = ${p.id} and tr.status = 'confirmed' and extract(year from t.booking_date) = ${year}
+				union all
+				select t.amount_cents from transactions t
+				where t.account_id = ${p.id} and t.status = 'booked' and t.amount_cents > 0
+					and extract(year from t.booking_date) = ${year}
+					and not exists (select 1 from transfers tr where tr.in_transaction_id = t.id and tr.out_transaction_id is not null)
+			) x
+		`);
+		const paid = Number(r?.paid ?? 0);
+		out.push({
+			accountId: p.id,
+			name: p.name,
+			year,
+			paidCents: paid,
+			payments: Number(r?.n ?? 0),
+			capCents: p.cap,
+			taxRatePct: p.rate,
+			expectedTaxReductionCents:
+				p.cap !== null && p.rate !== null
+					? Math.round((Math.min(paid, p.cap) * p.rate) / 100)
+					: null,
+			remainingCents: p.cap !== null ? Math.max(0, p.cap - paid) : null
+		});
+	}
+	return out;
 }

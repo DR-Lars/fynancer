@@ -52,6 +52,57 @@
 	</p>
 {/if}
 
+{#each data.pension as p (p.accountId)}
+	{@const ratio = p.capCents ? p.paidCents / p.capCents : 0}
+	<section class="mb-6 rounded-xl border border-slate-200 bg-white p-5">
+		<div class="mb-2 flex items-baseline justify-between gap-4">
+			<h2 class="font-semibold">
+				{p.name} <span class="font-normal text-slate-500">· pension savings {p.year}</span>
+			</h2>
+			{#if p.expectedTaxReductionCents !== null}
+				<span class="text-sm"
+					>expected tax reduction <strong class="tabular-nums"
+						>{formatCents(p.expectedTaxReductionCents)}</strong
+					>
+					({p.taxRatePct}%)</span
+				>
+			{/if}
+		</div>
+		{#if p.capCents}
+			<div class="relative mb-2 h-3 rounded bg-slate-100">
+				<div
+					class="h-3 rounded-r-[4px] {ratio > 1 ? 'bg-amber-500' : 'bg-[#257de0]'}"
+					style="width: {Math.min(100, ratio * 100)}%"
+				></div>
+			</div>
+		{/if}
+		<p class="text-sm text-slate-600">
+			Paid <strong class="tabular-nums">{formatCents(p.paidCents)}</strong> in {p.payments} payments{p.capCents
+				? ` of the ${formatCents(p.capCents)} tax maximum`
+				: ''}{p.capCents && p.remainingCents
+				? ` · ${formatCents(p.remainingCents)} left this year`
+				: p.capCents && p.paidCents > p.capCents
+					? ` · ${formatCents(p.paidCents - p.capCents)} above the maximum gives no extra reduction`
+					: ''}.
+		</p>
+		{#if p.payments === 0}
+			<p class="mt-2 text-xs text-amber-700">
+				No payments found yet: open a payment to your pension fund and use <em
+					>Link to one of your accounts</em
+				>, or fill in the fund's IBAN on the accounts page so payments to it are recognised
+				automatically.
+			</p>
+		{/if}
+		<p class="mt-2 text-xs text-slate-400">
+			Belgian pension savings 2026: €1.050 at 30 % or €1.350 at 25 % (on the whole amount; only
+			better than 30 % on €1.050 from €1.260). Change the maximum and rate on the <a
+				href="/accounts"
+				class="underline">accounts page</a
+			> when they're indexed.
+		</p>
+	</section>
+{/each}
+
 {#snippet savingsCard(e: Envelope)}
 	{@const current = e.months.at(-1)!}
 	<section class="rounded-xl border border-slate-200 bg-white p-5">
@@ -65,9 +116,9 @@
 		<p class="mb-4 text-sm text-slate-600">
 			On average <strong class="tabular-nums">{formatCents(e.averagePutAside)}</strong> put aside
 			per month{#if e.targetCents}
-				· target <span class="tabular-nums">{formatCents(e.targetCents)}</span>, reached in {e.monthsOnTarget}
+				{' '}· target <span class="tabular-nums">{formatCents(e.targetCents)}</span>, reached in {e.monthsOnTarget}
 				of {e.months.length} months{:else}
-				· <a href="/accounts" class="underline">set a monthly target</a>{/if}.
+				{' '}· <a href="/accounts" class="underline">set a monthly target</a>{/if}.
 		</p>
 		{#if e.totalSpent < 0}
 			<p class="mb-4 rounded-md bg-amber-50 p-2 text-sm text-amber-800">

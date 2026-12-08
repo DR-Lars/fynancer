@@ -118,6 +118,30 @@
 						{/each}
 					</select>
 				</label>
+				{#if a.type === 'pension'}
+					<label>
+						<span class="block text-slate-500">Tax maximum / year (€)</span>
+						<input
+							name="cap"
+							inputmode="decimal"
+							value={a.yearlyCapCents !== null
+								? (a.yearlyCapCents / 100).toFixed(2).replace('.', ',')
+								: ''}
+							placeholder="1050,00"
+							class="w-28 rounded-md border-slate-300 text-right text-sm"
+						/>
+					</label>
+					<label>
+						<span class="block text-slate-500">Tax reduction (%)</span>
+						<input
+							name="rate"
+							inputmode="numeric"
+							value={a.taxRatePct ?? ''}
+							placeholder="30"
+							class="w-20 rounded-md border-slate-300 text-right text-sm"
+						/>
+					</label>
+				{/if}
 				{#if a.role === 'short_term' || a.role === 'long_term'}
 					<label>
 						<span class="block text-slate-500">Monthly target (€)</span>

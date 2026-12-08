@@ -27,6 +27,11 @@ import { forecast } from '../src/lib/server/services/forecast';
 import { updateAccount } from '../src/lib/server/services/accounts';
 import { accountEnvelopes, putAsideByRole } from '../src/lib/server/services/savings';
 import { monthlyTotals } from '../src/lib/server/services/dashboard';
+import { reviewQueue } from '../src/lib/server/services/learning';
+import { budgetMonth, setBudget } from '../src/lib/server/services/budgets';
+import { linkTransaction, unlinkTransaction } from '../src/lib/server/services/links';
+import { pensionYears } from '../src/lib/server/services/savings';
+import { getTransaction } from '../src/lib/server/services/transactions';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -346,5 +351,102 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 
 		const put = await putAsideByRole(db, '2026-11-01', '2026-11-30');
 		expect(put.shortTerm).toBe(nov.putAside);
+	});
+
+	it('learns from a manual category and applies it to the same counterparty', async () => {
+		const cats = await listCategories(db);
+		const going = cats.find((c) => c.label === 'Leisure › Going out')!;
+		// KBC pays BE72 7350 6363 4816 several times ("Biere", "Kapsalon"…).
+		const rows = (
+			await listTransactions(db, { search: 'BE72735063634816', direction: 'out', pageSize: 50 })
+		).rows;
+		expect(rows.length).toBeGreaterThan(2);
+		await setCategory(db, [rows[0].id], going.id);
+		const others = await listTransactions(db, {
+			search: 'BE72735063634816',
+			direction: 'out',
+			pageSize: 50
+		});
+		const learned = others.rows.filter((r) => r.id !== rows[0].id);
+		expect(
+			learned.every(
+				(r) => r.categories[0]?.id === going.id && r.categories[0]?.source === 'similarity'
+			)
+		).toBe(true);
+		const q = await reviewQueue(db);
+		expect(q.applied.some((a) => a.id === learned[0].id)).toBe(true);
+	});
+
+	it('tracks a monthly budget per category', async () => {
+		const cats = await listCategories(db);
+		const subs = cats.find((c) => c.label === 'Subscriptions')!;
+		await setBudget(db, subs.id, 2000);
+		const m = await budgetMonth(db, '2026-11');
+		const line = m.lines.find((l) => l.categoryId === subs.id)!;
+		expect(line.budgetCents).toBe(2000);
+		// Streaming 9,99 in November (KBC), counted in the main category.
+		expect(line.spentCents).toBeGreaterThanOrEqual(999);
+		await setBudget(db, subs.id, null);
+		expect(
+			(await budgetMonth(db, '2026-11')).lines.find((l) => l.categoryId === subs.id)!.budgetCents
+		).toBeNull();
+	});
+
+	it('links payments to a pension savings account and tracks the yearly maximum', async () => {
+		const pensionId = await createAccount(db, {
+			bank: 'other',
+			name: 'Pensioensparen',
+			iban: null,
+			type: 'pension'
+		});
+		const accs = await listAccounts(db);
+		const p = accs.find((a) => a.id === pensionId)!;
+		expect(p).toMatchObject({ role: 'long_term', yearlyCapCents: 105000, taxRatePct: 30 });
+
+		// Two Keytrade -131,25 payments in 2026 become pension payments.
+		const kt = accs.find((a) => a.name === 'Keytrade current')!;
+		const pay = (await listTransactions(db, { accountId: kt.id, search: '', pageSize: 200 })).rows
+			.filter((r) => r.amountCents === -13125)
+			.slice(0, 2);
+		for (const t of pay) await linkTransaction(db, { transactionId: t.id, accountId: pensionId });
+
+		const linked = await getTransaction(db, pay[0].id);
+		expect(linked?.transfer?.reason).toContain('linked by you');
+		expect(linked?.categories[0]).toMatchObject({ kind: 'transfer' });
+
+		const [year] = await pensionYears(db, 2026);
+		expect(year).toMatchObject({
+			paidCents: 26250,
+			payments: 2,
+			expectedTaxReductionCents: 7875,
+			remainingCents: 105000 - 26250
+		});
+		// The pension account's value is what went in (estimated, nothing imported).
+		expect((await currentBalances(db)).get(pensionId)).toMatchObject({
+			cents: 26250,
+			estimated: true
+		});
+
+		await unlinkTransaction(db, pay[1].id);
+		expect((await pensionYears(db, 2026))[0].paidCents).toBe(13125);
+	});
+
+	it('links a payment to the portfolio as a fund purchase', async () => {
+		const inv = (await listAccounts(db)).find((a) => a.name === 'Keytrade beleggingen')!;
+		const kt = (await listAccounts(db)).find((a) => a.name === 'Keytrade current')!;
+		const t = (await listTransactions(db, { accountId: kt.id, pageSize: 200 })).rows.find(
+			(r) => r.amountCents === -50000
+		)!;
+		await linkTransaction(db, {
+			transactionId: t.id,
+			accountId: inv.id,
+			newSecurity: { symbol: 'BE0001', name: 'Test fund' },
+			quantity: '12,5'.replace(',', '.')
+		});
+		const after = await getTransaction(db, t.id);
+		expect(after?.transfer?.reason).toContain('Keytrade beleggingen');
+		await expect(linkTransaction(db, { transactionId: t.id, accountId: kt.id })).rejects.toThrow(
+			/account the transaction is on/
+		);
 	});
 });

@@ -3,7 +3,17 @@ import type { Db } from '../db';
 import { accounts, balances, transactions } from '../db/schema';
 
 export type AccountType = (typeof accounts.$inferSelect)['type'];
-export const ACCOUNT_TYPES: AccountType[] = ['checking', 'savings', 'investment', 'cash', 'credit'];
+export const ACCOUNT_TYPES: AccountType[] = [
+	'checking',
+	'savings',
+	'investment',
+	'pension',
+	'cash',
+	'credit'
+];
+
+/** Belgian pension savings (pensioensparen), income year 2026: €1.050 at 30 % (or €1.350 at 25 %). */
+export const PENSION_DEFAULTS = { yearlyCapCents: 105000, taxRatePct: 30 };
 
 export async function listAccounts(db: Db) {
 	const latestBalance = db
@@ -38,6 +48,8 @@ export async function listAccounts(db: Db) {
 			isOwn: accounts.isOwn,
 			role: accounts.role,
 			monthlyTargetCents: accounts.monthlyTargetCents,
+			yearlyCapCents: accounts.yearlyCapCents,
+			taxRatePct: accounts.taxRatePct,
 			balanceCents: latestBalance.balanceCents,
 			balanceDate: latestBalance.date,
 			transactionCount: sql<number>`coalesce(${stats.count}, 0)`,
@@ -82,6 +94,8 @@ export interface AccountPatch {
 	isOwn: boolean;
 	role?: AccountRole;
 	monthlyTargetCents?: number | null;
+	yearlyCapCents?: number | null;
+	taxRatePct?: number | null;
 	/** Only editable for accounts whose exports don't contain it (e.g. Keytrade). */
 	iban?: string | null;
 }
@@ -94,6 +108,19 @@ export async function updateAccount(db: Db, id: number, patch: AccountPatch) {
 	};
 	if (patch.role) values.role = patch.role;
 	if (patch.monthlyTargetCents !== undefined) values.monthlyTargetCents = patch.monthlyTargetCents;
+	if (patch.yearlyCapCents !== undefined) values.yearlyCapCents = patch.yearlyCapCents;
+	if (patch.taxRatePct !== undefined) values.taxRatePct = patch.taxRatePct;
+	// A new pension account starts with this year's Belgian defaults (editable).
+	if (patch.type === 'pension') {
+		const [current] = await db
+			.select({ cap: accounts.yearlyCapCents, rate: accounts.taxRatePct })
+			.from(accounts)
+			.where(eq(accounts.id, id));
+		if (current && current.cap === null && values.yearlyCapCents === undefined)
+			values.yearlyCapCents = PENSION_DEFAULTS.yearlyCapCents;
+		if (current && current.rate === null && values.taxRatePct === undefined)
+			values.taxRatePct = PENSION_DEFAULTS.taxRatePct;
+	}
 	if (patch.iban !== undefined) {
 		values.iban = normaliseIban(patch.iban);
 		await assertIbanFree(db, values.iban, id);
@@ -118,7 +145,13 @@ export async function createAccount(
 			name: input.name,
 			iban,
 			type: input.type,
-			role: input.role ?? 'other'
+			role:
+				input.role && input.role !== 'other'
+					? input.role
+					: input.type === 'pension'
+						? 'long_term'
+						: 'other',
+			...(input.type === 'pension' ? PENSION_DEFAULTS : {})
 		})
 		.returning({ id: accounts.id });
 	return row.id;

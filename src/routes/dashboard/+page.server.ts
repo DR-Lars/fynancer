@@ -9,6 +9,7 @@ import { listTransactions } from '$lib/server/services/transactions';
 import { currentBalances } from '$lib/server/services/balances';
 import { forecast } from '$lib/server/services/forecast';
 import { putAsideByRole } from '$lib/server/services/savings';
+import { budgetMonth } from '$lib/server/services/budgets';
 import type { PageServerLoad } from './$types';
 
 const PERIODS = { '3m': 3, '6m': 6, '12m': 12, '24m': 24 } as const;
@@ -50,6 +51,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		forecast(db(), 1)
 	]);
 	const putAside = await putAsideByRole(db(), from, to);
+	const budget = await budgetMonth(db(), endMonth);
 
 	const income = monthly.reduce((s, m) => s + m.incomeCents, 0);
 	const spending = monthly.reduce((s, m) => s + m.expenseCents, 0);
@@ -85,6 +87,19 @@ export const load: PageServerLoad = async ({ url }) => {
 			putAsideRate: income > 0 ? (putAside.shortTerm + putAside.longTerm) / income : null
 		},
 		uncategorised: uncategorised.total,
-		hasRoles: accounts.some((a) => a.role !== 'other')
+		hasRoles: accounts.some((a) => a.role !== 'other'),
+		budget: {
+			month: endMonth,
+			totalBudgetCents: budget.totalBudgetCents,
+			spentCents: budget.totalSpentInBudgetedCents,
+			lines: budget.lines
+				.filter((l) => l.effectiveBudgetCents !== null)
+				.map((l) => ({
+					name: l.name,
+					budgetCents: l.effectiveBudgetCents!,
+					spentCents: l.spentCents
+				}))
+				.sort((a, b) => b.spentCents / b.budgetCents - a.spentCents / a.budgetCents)
+		}
 	};
 };

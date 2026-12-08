@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '$lib/server/db/client';
 import { transactions } from '$lib/server/db/schema';
-import { accountEnvelopes, ROLE_LABELS } from '$lib/server/services/savings';
+import { accountEnvelopes, pensionYears, ROLE_LABELS } from '$lib/server/services/savings';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
@@ -13,5 +13,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		.from(transactions);
 	const lastMonth = (r.last ?? new Date().toISOString()).slice(0, 7);
 	const envelopes = await accountEnvelopes(db(), lastMonth, months);
-	return { months, envelopes, roleLabels: ROLE_LABELS };
+	const year = Number(lastMonth.slice(0, 4));
+	const pension = await pensionYears(db(), year);
+	return { months, envelopes, roleLabels: ROLE_LABELS, pension, year };
 };

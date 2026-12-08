@@ -70,6 +70,16 @@ function readEuro(v: FormDataEntryValue | null): number | null {
 	return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+function readPercent(v: FormDataEntryValue | null): number | null {
+	const n = Number(
+		String(v ?? '')
+			.trim()
+			.replace('%', '')
+			.replace(',', '.')
+	);
+	return String(v ?? '').trim() && Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n) : null;
+}
+
 export const actions: Actions = {
 	update: async ({ request }) => {
 		const form = await request.formData();
@@ -85,6 +95,8 @@ export const actions: Actions = {
 				isOwn: form.get('isOwn') === 'on',
 				role: readRole(form) ?? undefined,
 				monthlyTargetCents: form.has('target') ? readEuro(form.get('target')) : undefined,
+				yearlyCapCents: form.has('cap') ? readEuro(form.get('cap')) : undefined,
+				taxRatePct: form.has('rate') ? readPercent(form.get('rate')) : undefined,
 				iban: form.has('iban') ? String(form.get('iban')) : undefined
 			});
 		} catch (e) {

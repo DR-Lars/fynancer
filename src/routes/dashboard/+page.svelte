@@ -79,10 +79,7 @@
 		{/if}
 		<p class="text-xs text-slate-400">savings rate {pct(data.totals.savingsRate)}</p>
 	</a>
-	<a
-		href="/transactions?category=none"
-		class="rounded-xl border border-slate-200 bg-white p-4 hover:border-slate-300"
-	>
+	<a href="/review" class="rounded-xl border border-slate-200 bg-white p-4 hover:border-slate-300">
 		<p class="text-xs text-slate-500">Uncategorised</p>
 		<p class="mt-1 text-xl font-semibold tabular-nums {data.uncategorised ? 'text-amber-700' : ''}">
 			{data.uncategorised}
@@ -122,6 +119,44 @@
 		/>
 	</section>
 </div>
+
+{#if data.budget.lines.length}
+	<section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+		<div class="mb-3 flex items-baseline justify-between">
+			<h2 class="font-semibold">
+				Budgets <span class="font-normal text-slate-500"
+					>· {new Date(data.budget.month + '-01T00:00:00Z').toLocaleDateString('nl-BE', {
+						month: 'long',
+						year: 'numeric',
+						timeZone: 'UTC'
+					})}</span
+				>
+			</h2>
+			<a href="/budgets" class="text-xs text-slate-500 hover:underline"
+				>{formatCents(data.budget.spentCents)} of {formatCents(data.budget.totalBudgetCents)} →</a
+			>
+		</div>
+		<div class="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+			{#each data.budget.lines.slice(0, 6) as l (l.name)}
+				{@const ratio = l.spentCents / l.budgetCents}
+				<div>
+					<div class="flex justify-between">
+						<span>{l.name}</span><span
+							class="tabular-nums {ratio > 1 ? 'text-red-700' : 'text-slate-600'}"
+							>{formatCents(l.spentCents)} / {formatCents(l.budgetCents)}</span
+						>
+					</div>
+					<div class="mt-1 h-2 rounded bg-slate-100">
+						<div
+							class="h-2 rounded-r-[4px] {ratio > 1 ? 'bg-red-500' : 'bg-[#257de0]'}"
+							style="width: {Math.min(100, ratio * 100)}%"
+						></div>
+					</div>
+				</div>
+			{/each}
+		</div>
+	</section>
+{/if}
 
 <div class="mt-6 grid gap-6 lg:grid-cols-5">
 	<section class="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-3">
