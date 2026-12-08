@@ -3,16 +3,19 @@ import type { Db } from '../db';
 import { transactionCategories, transactions } from '../db/schema';
 import { applyRules } from './rules';
 import { detectTransfers } from './transfers';
+import { refreshRecurring } from './recurring';
 
 /**
  * Recomputes everything derived automatically: transfers first (they take precedence),
- * then rules for whatever is left. Manual choices are never touched.
+ * then rules for whatever is left, then recurring series (which use the categories).
+ * Manual choices are never touched.
  * Call after an import, after changing accounts, rules or transfers.
  */
 export async function refreshDerived(db: Db) {
 	const transfers = await detectTransfers(db);
 	const categorised = await applyRules(db);
-	return { ...transfers, categorised };
+	const recurring = await refreshRecurring(db);
+	return { ...transfers, categorised, recurring };
 }
 
 /**
