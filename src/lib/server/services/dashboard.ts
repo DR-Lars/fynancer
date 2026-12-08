@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { countsInTotals } from './transactions';
+import { countsInTotals, TX_ID } from './transactions';
 import { categories, transactionCategories, transactions } from '../db/schema';
 
 export interface MonthTotals {
@@ -55,7 +55,7 @@ export async function spendingByCategory(
 			coalesce(p.name, c.name, 'Uncategorised') as name,
 			-sum(coalesce(tc.amount_cents, ${transactions.amountCents})) as spent
 		from ${transactions}
-		left join ${transactionCategories} tc on tc.transaction_id = ${transactions.id}
+		left join ${transactionCategories} tc on tc.transaction_id = ${TX_ID}
 		left join ${categories} c on c.id = tc.category_id
 		left join ${categories} p on p.id = c.parent_id
 		where ${countsInTotals}

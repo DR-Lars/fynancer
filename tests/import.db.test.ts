@@ -16,6 +16,14 @@ import { ensureDefaultCategories, listCategories } from '../src/lib/server/servi
 import { refreshDerived, setCategory, setSplit } from '../src/lib/server/services/categorize';
 import { saveRule } from '../src/lib/server/services/rules';
 import { listTransfers, rejectTransfer } from '../src/lib/server/services/transfers';
+import { importPortfolioFile, currentPositions } from '../src/lib/server/services/portfolio';
+import {
+	balanceSeries,
+	currentBalances,
+	setManualBalance
+} from '../src/lib/server/services/balances';
+import { listRecurring } from '../src/lib/server/services/recurring';
+import { forecast } from '../src/lib/server/services/forecast';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -173,6 +181,13 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		expect(manual.rows[0].categories[0]).toMatchObject({ id: software.id, source: 'manual' });
 	});
 
+	it('counts uncategorised rows the same way as the filter', async () => {
+		const all = await listTransactions(db, { pageSize: 1 });
+		const none = await listTransactions(db, { category: 'none', pageSize: 1 });
+		expect(all.uncategorised).toBe(none.total);
+		expect(none.total).toBeLessThan(all.total);
+	});
+
 	it('splits a transaction over categories', async () => {
 		const cats = await listCategories(db);
 		const groceries = cats.find((c) => c.label === 'Food › Groceries')!;
@@ -202,5 +217,54 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		const r = await refreshDerived(db);
 		expect((await listTransfers(db)).some((t) => t.id === first.id)).toBe(false);
 		expect(r.confirmed).toBeGreaterThan(0);
+	});
+
+	it('detects recurring payments, but not transfers', async () => {
+		const series = await listRecurring(db);
+		const nl = series.find((x) => x.counterpartyIban === 'NL94DEUT7023221035');
+		expect(nl).toMatchObject({ interval: 'monthly', status: 'active', categoryName: 'Streaming' });
+		// The monthly +500 from the own savings account is a transfer, not income.
+		expect(series.some((x) => x.counterpartyIban === 'BE86123456789123')).toBe(false);
+	});
+
+	it('imports a Keytrade portfolio once', async () => {
+		const bytes = fixture('20261208_Portfolio_Keytrade.xlsx');
+		const s = await importPortfolioFile(db, {
+			filename: '20261208_Portfolio_Keytrade.xlsx',
+			bytes,
+			newAccountName: 'Keytrade beleggingen'
+		});
+		expect(s).toMatchObject({ positions: 6, transactionsInserted: 6, snapshotDate: '2026-12-08' });
+		expect((await importPortfolioFile(db, { filename: 'again.xlsx', bytes })).alreadyImported).toBe(
+			true
+		);
+		const pos = await currentPositions(db);
+		expect(pos).toHaveLength(6);
+		expect(pos.reduce((a, p) => a + p.marketValueCents, 0)).toBe(601506);
+	});
+
+	it('calculates balances from a known balance and builds net worth', async () => {
+		const accs = await listAccounts(db);
+		const hello = accs.find((a) => a.name === 'Hello')!;
+		await setManualBalance(db, hello.id, '2026-12-03', 25000);
+		const current = await currentBalances(db);
+		expect(current.get(hello.id)).toMatchObject({ cents: 25000, date: '2026-12-03' });
+		const kbc = accs.find((a) => a.iban === 'BE12345678912345')!;
+		expect(current.get(kbc.id)?.cents).toBe(10000);
+
+		const series = await balanceSeries(db, ['2026-11-30', '2026-12-08']);
+		const h = series.find((x) => x.accountId === hello.id)!;
+		// 03/12: -29,76 happened after 30/11, so the month-end balance was 297,76.
+		expect(h.values).toEqual([25000 + 2976, 25000]);
+		const inv = series.find((x) => x.name === 'Keytrade beleggingen')!;
+		expect(inv.values).toEqual([50000, 601506]);
+		expect(inv.estimated).toEqual([true, false]);
+	});
+
+	it('forecasts the balance with recurring items', async () => {
+		const f = (await forecast(db, 2))!;
+		expect(f.accounts.length).toBeGreaterThanOrEqual(2);
+		expect(f.items.some((i) => i.label.startsWith('NL94') && i.date === '2026-12-20')).toBe(true);
+		expect(f.monthEnds).toHaveLength(3);
 	});
 });

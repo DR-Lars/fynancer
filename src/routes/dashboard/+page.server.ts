@@ -6,6 +6,8 @@ import {
 	spendingByCategory
 } from '$lib/server/services/dashboard';
 import { listTransactions } from '$lib/server/services/transactions';
+import { currentBalances } from '$lib/server/services/balances';
+import { forecast } from '$lib/server/services/forecast';
 import type { PageServerLoad } from './$types';
 
 const PERIODS = { '3m': 3, '6m': 6, '12m': 12, '24m': 24 } as const;
@@ -38,11 +40,13 @@ export const load: PageServerLoad = async ({ url }) => {
 	const catFrom = selectedMonth ? `${selectedMonth}-01` : from;
 	const catTo = selectedMonth ? monthEnd(selectedMonth) : to;
 
-	const [monthly, byCategory, accounts, uncategorised] = await Promise.all([
+	const [monthly, byCategory, accounts, uncategorised, current, outlook] = await Promise.all([
 		monthlyTotals(db(), from, to),
 		spendingByCategory(db(), catFrom, catTo),
 		listAccounts(db()),
-		listTransactions(db(), { category: 'none', pageSize: 1 })
+		listTransactions(db(), { category: 'none', pageSize: 1 }),
+		currentBalances(db()),
+		forecast(db(), 1)
 	]);
 
 	const income = monthly.reduce((s, m) => s + m.incomeCents, 0);
@@ -54,7 +58,20 @@ export const load: PageServerLoad = async ({ url }) => {
 		range: { from, to, catFrom, catTo, last },
 		monthly,
 		byCategory,
-		accounts: accounts.filter((a) => a.isOwn),
+		accounts: accounts
+			.filter((a) => a.isOwn)
+			.map((a) => ({
+				...a,
+				balanceCents: current.get(a.id)?.cents ?? null,
+				balanceDate: current.get(a.id)?.date ?? null
+			})),
+		outlook: outlook
+			? {
+					endOfMonth: outlook.monthEnds[0],
+					lowest: outlook.lowest,
+					upcoming: outlook.items.slice(0, 5)
+				}
+			: null,
 		totals: {
 			incomeCents: income,
 			spendingCents: spending,

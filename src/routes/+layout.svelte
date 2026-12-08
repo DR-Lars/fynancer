@@ -8,6 +8,9 @@
 	const links = [
 		{ href: '/dashboard', label: 'Dashboard' },
 		{ href: '/transactions', label: 'Transactions' },
+		{ href: '/recurring', label: 'Recurring' },
+		{ href: '/forecast', label: 'Forecast' },
+		{ href: '/net-worth', label: 'Net worth' },
 		{ href: '/transfers', label: 'Transfers' },
 		{ href: '/categories', label: 'Categories' },
 		{ href: '/rules', label: 'Rules' },

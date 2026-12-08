@@ -109,33 +109,75 @@
 	</section>
 </div>
 
-<section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
-	<div class="mb-3 flex items-baseline justify-between">
-		<h2 class="font-semibold">Balances</h2>
-		{#if withBalance}
-			<p class="text-sm text-slate-500">
-				Total of known balances: <span class="font-medium text-slate-900 tabular-nums"
-					>{formatCents(netWorth)}</span
+<div class="mt-6 grid gap-6 lg:grid-cols-5">
+	<section class="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-3">
+		<div class="mb-3 flex items-baseline justify-between">
+			<h2 class="font-semibold">Balances</h2>
+			{#if withBalance}
+				<p class="text-sm text-slate-500">
+					Total of known balances: <span class="font-medium text-slate-900 tabular-nums"
+						>{formatCents(netWorth)}</span
+					>
+				</p>
+			{/if}
+		</div>
+		<table class="w-full text-sm">
+			<tbody>
+				{#each data.accounts as a (a.id)}
+					<tr class="border-t border-slate-100">
+						<td class="py-2">{a.name}</td>
+						<td class="text-slate-500">{a.type}</td>
+						<td class="text-right tabular-nums">
+							{#if a.balanceCents !== null}
+								{formatCents(a.balanceCents, a.currency)}
+								<span class="text-xs text-slate-400">on {formatDate(a.balanceDate)}</span>
+							{:else}
+								<a href="/accounts" class="text-xs text-slate-400 hover:underline"
+									>unknown: set a balance</a
+								>
+							{/if}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</section>
+
+	<section class="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2">
+		<div class="mb-3 flex items-baseline justify-between">
+			<h2 class="font-semibold">Coming up</h2>
+			<a href="/forecast" class="text-xs text-slate-500 hover:underline">forecast →</a>
+		</div>
+		{#if data.outlook}
+			<p class="text-sm">
+				Expected at the end of the month: <span class="font-medium tabular-nums"
+					>{formatCents(data.outlook.endOfMonth.cents)}</span
 				>
 			</p>
+			{#if data.outlook.lowest.cents < 0}
+				<p class="mt-1 text-sm text-red-700">
+					⚠ Below zero on {formatDate(data.outlook.lowest.date)} ({formatCents(
+						data.outlook.lowest.cents
+					)})
+				</p>
+			{/if}
+			<ul class="mt-3 space-y-1 text-sm">
+				{#each data.outlook.upcoming as i, n (n)}
+					<li class="flex justify-between gap-2">
+						<span class="truncate">{formatDate(i.date)} · {i.label}</span>
+						<span class="tabular-nums {i.amountCents < 0 ? 'text-red-700' : 'text-emerald-700'}"
+							>{formatCents(i.amountCents)}</span
+						>
+					</li>
+				{:else}
+					<li class="text-slate-500">No recurring items expected.</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="text-sm text-slate-500">
+				Set a known balance on the <a href="/accounts" class="underline">accounts page</a> to see what's
+				coming.
+			</p>
 		{/if}
-	</div>
-	<table class="w-full text-sm">
-		<tbody>
-			{#each data.accounts as a (a.id)}
-				<tr class="border-t border-slate-100">
-					<td class="py-2">{a.name}</td>
-					<td class="text-slate-500">{a.type}</td>
-					<td class="text-right tabular-nums">
-						{#if a.balanceCents !== null}
-							{formatCents(a.balanceCents, a.currency)}
-							<span class="text-xs text-slate-400">on {formatDate(a.balanceDate)}</span>
-						{:else}
-							<span class="text-xs text-slate-400">unknown (balance history comes in 2.3)</span>
-						{/if}
-					</td>
-				</tr>
-			{/each}
-		</tbody>
-	</table>
-</section>
+	</section>
+</div>
