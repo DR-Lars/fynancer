@@ -45,6 +45,13 @@ export function balanceOn(date: string, anchor: Anchor, dailyTotals: [string, nu
 	return cents;
 }
 
+/**
+ * Known balance (anchor) and daily totals for a cash-like account. Besides its own
+ * transactions, money moved to or from it by a transfer whose other side wasn't imported
+ * counts too (e.g. a pension savings account you only pay into from ING).
+ * An account with nothing imported and no known balance starts at 0: its value is then the
+ * sum of what was moved into it (an estimate).
+ */
 async function cashAccountData(db: Db, accountId: number) {
 	const [anchor] = await db
 		.select({ date: balances.date, cents: balances.balanceCents })
@@ -52,16 +59,26 @@ async function cashAccountData(db: Db, accountId: number) {
 		.where(eq(balances.accountId, accountId))
 		.orderBy(desc(balances.date))
 		.limit(1);
-	const daily = await db
-		.select({
-			date: transactions.bookingDate,
-			sum: sql<number>`sum(${transactions.amountCents})`.mapWith(Number)
-		})
-		.from(transactions)
-		.where(and(eq(transactions.accountId, accountId), eq(transactions.status, 'booked')))
-		.groupBy(transactions.bookingDate)
-		.orderBy(transactions.bookingDate);
-	return { anchor: anchor ?? null, daily: daily.map((d) => [d.date, d.sum] as [string, number]) };
+	const rows = await db.execute<{ date: string; sum: string; own: boolean }>(sql`
+		select d::text as date, sum(amount) as sum, bool_or(own) as own from (
+			select booking_date as d, amount_cents as amount, true as own
+			from transactions where account_id = ${accountId} and status = 'booked'
+			union all
+			select t.booking_date, -t.amount_cents, false
+			from transfers tr join transactions t on t.id = tr.out_transaction_id
+			where tr.in_account_id = ${accountId} and tr.in_transaction_id is null and tr.status = 'confirmed'
+			union all
+			select t.booking_date, -t.amount_cents, false
+			from transfers tr join transactions t on t.id = tr.in_transaction_id
+			where tr.out_account_id = ${accountId} and tr.out_transaction_id is null and tr.status = 'confirmed'
+		) x group by d order by d
+	`);
+	const daily = rows.map((d) => [d.date, Number(d.sum)] as [string, number]);
+	const hasOwn = rows.some((r) => r.own);
+	if (!anchor && !hasOwn && daily.length) {
+		return { anchor: { date: '1900-01-01', cents: 0 }, daily, estimated: true };
+	}
+	return { anchor: anchor ?? null, daily, estimated: false };
 }
 
 async function isInvestmentAccount(db: Db, accountId: number): Promise<boolean> {
@@ -112,7 +129,7 @@ export async function balanceSeries(db: Db, dates: string[]): Promise<AccountSer
 			out.push({ accountId: a.id, name: a.name, type: a.type, role: a.role, values, estimated });
 			continue;
 		}
-		const { anchor, daily } = await cashAccountData(db, a.id);
+		const { anchor, daily, estimated } = await cashAccountData(db, a.id);
 		const first = daily[0]?.[0] ?? anchor?.date;
 		out.push({
 			accountId: a.id,
@@ -122,7 +139,7 @@ export async function balanceSeries(db: Db, dates: string[]): Promise<AccountSer
 			values: dates.map((d) =>
 				anchor && first && d >= first.slice(0, 7) + '-01' ? balanceOn(d, anchor, daily) : null
 			),
-			estimated: dates.map(() => false)
+			estimated: dates.map(() => estimated)
 		});
 	}
 	return out;
@@ -145,11 +162,11 @@ export async function currentBalances(
 			if (v) result.set(a.id, { cents: v.cents, date: snap?.d ?? today, estimated: v.estimated });
 			continue;
 		}
-		const { anchor, daily } = await cashAccountData(db, a.id);
+		const { anchor, daily, estimated } = await cashAccountData(db, a.id);
 		if (!anchor) continue;
 		const last = daily.at(-1)?.[0];
 		const date = last && last > anchor.date ? last : anchor.date;
-		result.set(a.id, { cents: balanceOn(date, anchor, daily), date, estimated: false });
+		result.set(a.id, { cents: balanceOn(date, anchor, daily), date, estimated });
 	}
 	return result;
 }

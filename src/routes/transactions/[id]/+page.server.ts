@@ -3,12 +3,37 @@ import { db } from '$lib/server/db/client';
 import { listCategories } from '$lib/server/services/categories';
 import { setCategory, setSplit, SplitError } from '$lib/server/services/categorize';
 import { getTransaction } from '$lib/server/services/transactions';
+import { listAccounts } from '$lib/server/services/accounts';
+import {
+	LinkError,
+	linkTransaction,
+	linkedTrade,
+	listSecurities,
+	unlinkTransaction
+} from '$lib/server/services/links';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const t = await getTransaction(db(), Number(params.id));
 	if (!t) error(404, 'Transaction not found');
-	return { t, categories: await listCategories(db()) };
+	const [categories, accounts, securities, trade] = await Promise.all([
+		listCategories(db()),
+		listAccounts(db()),
+		listSecurities(db()),
+		linkedTrade(db(), t.id)
+	]);
+	const own = accounts.find((a) => a.id === t.accountId);
+	const isBusiness = own?.role === 'business';
+	return {
+		t,
+		categories,
+		securities,
+		trade,
+		// Accounts this transaction can be coupled to (same personal/business scope).
+		linkTargets: accounts
+			.filter((a) => a.isOwn && a.id !== t.accountId && (a.role === 'business') === isBusiness)
+			.map((a) => ({ id: a.id, name: a.name, type: a.type }))
+	};
 };
 
 function euroToCents(v: FormDataEntryValue): number {
@@ -19,6 +44,29 @@ export const actions: Actions = {
 	category: async ({ request, params }) => {
 		const v = String((await request.formData()).get('categoryId') ?? '');
 		await setCategory(db(), [Number(params.id)], v === 'auto' ? null : Number(v));
+	},
+	link: async ({ request, params }) => {
+		const form = await request.formData();
+		const accountId = Number(form.get('accountId'));
+		const security = String(form.get('security') ?? '');
+		try {
+			await linkTransaction(db(), {
+				transactionId: Number(params.id),
+				accountId,
+				securityId: /^\d+$/.test(security) ? Number(security) : undefined,
+				newSecurity:
+					security === 'new'
+						? { symbol: String(form.get('symbol') ?? ''), name: String(form.get('fundName') ?? '') }
+						: undefined,
+				quantity: String(form.get('quantity') ?? '').replace(',', '.') || undefined
+			});
+		} catch (e) {
+			if (e instanceof LinkError) return fail(400, { linkError: e.message });
+			throw e;
+		}
+	},
+	unlink: async ({ params }) => {
+		await unlinkTransaction(db(), Number(params.id));
 	},
 	split: async ({ request, params }) => {
 		const form = await request.formData();

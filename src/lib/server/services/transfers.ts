@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Db } from '../db';
 import {
@@ -227,7 +227,9 @@ export async function detectTransfers(db: Db): Promise<{ confirmed: number; sugg
 				accountName: accounts.name
 			})
 			.from(securityTransactions)
-			.innerJoin(accounts, eq(accounts.id, securityTransactions.accountId));
+			.innerJoin(accounts, eq(accounts.id, securityTransactions.accountId))
+			// Trades you linked to a bank transaction yourself are already coupled.
+			.where(isNull(securityTransactions.transactionId));
 		const fundTrades: FundTrade[] = trades
 			.filter((t) => /^(buy|sell)/i.test(t.type))
 			.map((t) => ({

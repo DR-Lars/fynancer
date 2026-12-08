@@ -41,6 +41,11 @@
 		);
 		return `/rules?${p}`;
 	});
+	let linkAccount = $state('');
+	let linkSecurity = $state('');
+	const linkTarget = $derived(data.linkTargets.find((a) => String(a.id) === linkAccount));
+	const linkedByYou = $derived(!!data.t.transfer?.reason.endsWith('linked by you'));
+
 	const sourceLabel: Record<string, string> = {
 		manual: 'set by you',
 		rule: 'set by a rule',
@@ -158,6 +163,81 @@
 				>
 					Create rule for transactions like this
 				</a>
+			</div>
+
+			<div class="rounded-xl border border-slate-200 bg-white p-6 text-sm">
+				<h2 class="mb-1 font-semibold">Link to one of your accounts</h2>
+				<p class="mb-3 text-xs text-slate-500">
+					For money into (or out of) an account that isn't imported, like your portfolio or pension
+					savings. It becomes a transfer, so it isn't spending, and it adds to that account's value.
+				</p>
+				{#if linkedByYou}
+					<p class="mb-2 rounded-md bg-sky-50 p-2 text-sky-800">
+						{t.transfer?.reason.replace(': linked by you', '')}
+						{#if data.trade}<span class="block text-xs"
+								>{data.trade.type}: {data.trade.name}{Number(data.trade.quantity)
+									? ` · ${Number(data.trade.quantity)} units`
+									: ''}</span
+							>{/if}
+					</p>
+					<form method="POST" action="?/unlink" use:enhance>
+						<button class="text-xs text-red-600 hover:underline">Remove link</button>
+					</form>
+				{:else}
+					<form method="POST" action="?/link" use:enhance class="space-y-2">
+						<select
+							name="accountId"
+							bind:value={linkAccount}
+							required
+							class="w-full rounded-md border-slate-300 text-sm"
+						>
+							<option value="">Account…</option>
+							{#each data.linkTargets as a (a.id)}<option value={String(a.id)}
+									>{a.name} ({a.type})</option
+								>{/each}
+						</select>
+						{#if linkTarget?.type === 'investment'}
+							<select
+								name="security"
+								bind:value={linkSecurity}
+								class="w-full rounded-md border-slate-300 text-sm"
+							>
+								<option value="">Fund (optional)…</option>
+								{#each data.securities as f (f.id)}<option value={String(f.id)}>{f.name}</option
+									>{/each}
+								<option value="new">+ Other fund…</option>
+							</select>
+							{#if linkSecurity === 'new'}
+								<input
+									name="fundName"
+									required
+									placeholder="Fund name"
+									class="w-full rounded-md border-slate-300 text-sm"
+								/>
+								<input
+									name="symbol"
+									required
+									placeholder="Symbol / ISIN"
+									class="w-full rounded-md border-slate-300 text-sm"
+								/>
+							{/if}
+							{#if linkSecurity}
+								<input
+									name="quantity"
+									inputmode="decimal"
+									placeholder="Units (optional)"
+									class="w-full rounded-md border-slate-300 text-sm"
+								/>
+							{/if}
+						{/if}
+						{#if form && 'linkError' in form}<p class="text-red-700">{form.linkError}</p>{/if}
+						<button
+							disabled={!linkAccount}
+							class="rounded-md bg-slate-900 px-3 py-1.5 text-white disabled:opacity-40"
+							>Link</button
+						>
+					</form>
+				{/if}
 			</div>
 
 			<form
