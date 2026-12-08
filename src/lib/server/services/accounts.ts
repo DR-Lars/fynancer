@@ -48,10 +48,57 @@ export async function listAccounts(db: Db) {
 		.orderBy(asc(accounts.bank), asc(accounts.name));
 }
 
-export async function updateAccount(
+export function normaliseIban(input: string | null | undefined): string | null {
+	const s = (input ?? '').replace(/\s+/g, '').toUpperCase();
+	return s ? s : null;
+}
+
+export class AccountError extends Error {}
+
+async function assertIbanFree(db: Db, iban: string | null, exceptId?: number) {
+	if (!iban) return;
+	const [other] = await db
+		.select({ id: accounts.id, name: accounts.name })
+		.from(accounts)
+		.where(eq(accounts.iban, iban));
+	if (other && other.id !== exceptId)
+		throw new AccountError(`${iban} already belongs to "${other.name}".`);
+}
+
+export interface AccountPatch {
+	name: string;
+	type: AccountType;
+	isOwn: boolean;
+	/** Only editable for accounts whose exports don't contain it (e.g. Keytrade). */
+	iban?: string | null;
+}
+
+export async function updateAccount(db: Db, id: number, patch: AccountPatch) {
+	const values: Partial<typeof accounts.$inferInsert> = {
+		name: patch.name,
+		type: patch.type,
+		isOwn: patch.isOwn
+	};
+	if (patch.iban !== undefined) {
+		values.iban = normaliseIban(patch.iban);
+		await assertIbanFree(db, values.iban, id);
+	}
+	await db.update(accounts).set(values).where(eq(accounts.id, id));
+}
+
+/**
+ * Adds an account by hand, e.g. a savings account you don't import, so that transfers to
+ * it are recognised as transfers between your own accounts.
+ */
+export async function createAccount(
 	db: Db,
-	id: number,
-	patch: { name: string; type: AccountType; isOwn: boolean }
-) {
-	await db.update(accounts).set(patch).where(eq(accounts.id, id));
+	input: { bank: string; name: string; iban: string | null; type: AccountType }
+): Promise<number> {
+	const iban = normaliseIban(input.iban);
+	await assertIbanFree(db, iban);
+	const [row] = await db
+		.insert(accounts)
+		.values({ bank: input.bank, name: input.name, iban, type: input.type })
+		.returning({ id: accounts.id });
+	return row.id;
 }
