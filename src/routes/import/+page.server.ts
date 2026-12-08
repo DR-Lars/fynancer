@@ -4,6 +4,8 @@ import { parseBankFile, BANK_NAMES, ImportError } from '$lib/server/import';
 import { listAccounts } from '$lib/server/services/accounts';
 import { deleteImport, importBankFile, listImports } from '$lib/server/services/imports';
 import { refreshDerived } from '$lib/server/services/categorize';
+import { isKeytradePortfolio, parseKeytradePortfolio } from '$lib/server/import/keytradePortfolio';
+import { importPortfolioFile } from '$lib/server/services/portfolio';
 import type { Actions, PageServerLoad } from './$types';
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -16,7 +18,7 @@ export const load: PageServerLoad = async () => {
 async function readUpload(form: FormData) {
 	const file = form.get('file');
 	if (!(file instanceof File) || file.size === 0) {
-		return { error: 'Choose a CSV file first.' } as const;
+		return { error: 'Choose a file first.' } as const;
 	}
 	if (file.size > MAX_BYTES) return { error: 'The file is larger than 20 MB.' } as const;
 	return { file, bytes: new Uint8Array(await file.arrayBuffer()) } as const;
@@ -27,6 +29,18 @@ export const actions: Actions = {
 		const upload = await readUpload(await request.formData());
 		if ('error' in upload) return fail(400, { error: upload.error });
 		try {
+			if (await isKeytradePortfolio(upload.bytes)) {
+				const p = await parseKeytradePortfolio(upload.bytes, upload.file.name);
+				return {
+					portfolioPreview: {
+						filename: upload.file.name,
+						snapshotDate: p.snapshotDate,
+						positions: p.positions,
+						transactionCount: p.transactions.length,
+						marketValueCents: p.positions.reduce((s, x) => s + x.marketValueCents, 0)
+					}
+				};
+			}
 			const parsed = parseBankFile(upload.bytes);
 			const booked = parsed.transactions.filter((t) => t.status === 'booked');
 			return {
@@ -76,6 +90,15 @@ export const actions: Actions = {
 		const accountChoice = String(form.get('account') ?? '');
 		const newAccountName = String(form.get('newAccountName') ?? '');
 		try {
+			if (await isKeytradePortfolio(upload.bytes)) {
+				const portfolio = await importPortfolioFile(db(), {
+					filename: upload.file.name,
+					bytes: upload.bytes,
+					accountId: /^\d+$/.test(accountChoice) ? Number(accountChoice) : undefined,
+					newAccountName: accountChoice === 'new' ? newAccountName : undefined
+				});
+				return { portfolio };
+			}
 			const summary = await importBankFile(db(), {
 				filename: upload.file.name,
 				bytes: upload.bytes,

@@ -27,6 +27,10 @@
 	const preview = $derived(form && 'preview' in form ? form.preview : undefined);
 	const summary = $derived(form && 'summary' in form ? form.summary : undefined);
 	const error = $derived(form && 'error' in form ? form.error : undefined);
+	const portfolio = $derived(form && 'portfolio' in form ? form.portfolio : undefined);
+	const portfolioPreview = $derived(
+		form && 'portfolioPreview' in form ? form.portfolioPreview : undefined
+	);
 </script>
 
 <svelte:head><title>Import · Fynancer</title></svelte:head>
@@ -40,14 +44,22 @@
 	class="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
 >
 	<label class="block">
-		<span class="text-sm text-slate-600">CSV export from ING, KBC, Hello Bank or Keytrade</span>
-		<input type="file" name="file" accept=".csv,text/csv" required class="mt-1 block text-sm" />
+		<span class="text-sm text-slate-600"
+			>CSV export from ING, KBC, Hello Bank or Keytrade, or a Keytrade portfolio export (.xlsx)</span
+		>
+		<input
+			type="file"
+			name="file"
+			accept=".csv,text/csv,.xlsx"
+			required
+			class="mt-1 block text-sm"
+		/>
 	</label>
 
 	<label class="block max-w-md">
 		<span class="text-sm text-slate-600">
 			Account <span class="text-slate-400"
-				>(only used when the file has no account number, e.g. Keytrade)</span
+				>(only used when the file has no account number: Keytrade, Keytrade portfolio)</span
 			>
 		</span>
 		<select
@@ -125,6 +137,59 @@
 			<p class="mt-1 text-amber-700">⚠ {w}</p>
 		{/each}
 	</div>
+{/if}
+
+{#if portfolio}
+	<div
+		class="mt-4 rounded-md p-4 text-sm {portfolio.alreadyImported
+			? 'bg-amber-50 text-amber-800'
+			: 'bg-emerald-50 text-emerald-800'}"
+	>
+		{#if portfolio.alreadyImported}
+			This exact file was imported before. Nothing was added.
+		{:else}
+			<strong>Keytrade portfolio</strong> on {formatDate(portfolio.snapshotDate)}: {portfolio.positions}
+			positions worth
+			{formatCents(portfolio.marketValueCents)}, {portfolio.transactionsInserted} new transactions ({portfolio.transactionsKnown}
+			already known). Account: {portfolio.account?.name}. See
+			<a href="/net-worth" class="underline">net worth</a>.
+		{/if}
+	</div>
+{/if}
+
+{#if portfolioPreview}
+	<section class="mt-6 rounded-xl border border-slate-200 bg-white p-6">
+		<h2 class="text-lg font-semibold">
+			Preview: Keytrade portfolio on {formatDate(portfolioPreview.snapshotDate)}
+		</h2>
+		<p class="mt-1 text-sm text-slate-600">
+			{portfolioPreview.positions.length} positions · market value {formatCents(
+				portfolioPreview.marketValueCents
+			)} ·
+			{portfolioPreview.transactionCount} transactions. Pick the investment account above (or create
+			one).
+		</p>
+		<table class="mt-4 w-full text-sm">
+			<thead class="text-left text-slate-500"
+				><tr
+					><th class="py-1">Fund</th><th>Symbol</th><th class="text-right">Quantity</th><th
+						class="text-right">Value</th
+					></tr
+				></thead
+			>
+			<tbody>
+				{#each portfolioPreview.positions as p (p.symbol)}
+					<tr class="border-t border-slate-100">
+						<td class="py-1">{p.name}</td><td class="text-slate-500">{p.symbol}</td>
+						<td class="text-right tabular-nums"
+							>{Number(p.quantity).toLocaleString('nl-BE', { maximumFractionDigits: 6 })}</td
+						>
+						<td class="text-right tabular-nums">{formatCents(p.marketValueCents)}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</section>
 {/if}
 
 {#if preview}

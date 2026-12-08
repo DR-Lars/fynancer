@@ -186,10 +186,15 @@ export async function importBankFile(db: Db, input: ImportInput): Promise<Import
 	});
 }
 
-async function resolveAccountWithoutIban(
+/**
+ * Account for a file that doesn't name one: the chosen account, a new one, or the one
+ * remembered for this kind of file. Remembers the choice.
+ */
+export async function resolveAccountWithoutIban(
 	tx: Db,
-	bank: BankId,
-	input: ImportInput
+	bank: string,
+	input: Pick<ImportInput, 'accountId' | 'newAccountName'>,
+	options: { label?: string; newAccountType?: (typeof accounts.$inferInsert)['type'] } = {}
 ): Promise<{ id: number; name: string }> {
 	let account: { id: number; name: string } | undefined;
 
@@ -202,7 +207,11 @@ async function resolveAccountWithoutIban(
 	} else if (input.newAccountName?.trim()) {
 		[account] = await tx
 			.insert(accounts)
-			.values({ bank, name: input.newAccountName.trim() })
+			.values({
+				bank,
+				name: input.newAccountName.trim(),
+				type: options.newAccountType ?? 'checking'
+			})
 			.returning({ id: accounts.id, name: accounts.name });
 	} else {
 		const [profile] = await tx
@@ -215,7 +224,7 @@ async function resolveAccountWithoutIban(
 
 	if (!account) {
 		throw new ImportError(
-			`This ${BANK_NAMES[bank]} file doesn't say which account it belongs to. Choose an account or create a new one.`
+			`This ${options.label ?? BANK_NAMES[bank as BankId] ?? bank} file doesn't say which account it belongs to. Choose an account or create a new one.`
 		);
 	}
 
