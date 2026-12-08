@@ -6,7 +6,11 @@
 	let { data, children } = $props();
 
 	const links = [
+		{ href: '/dashboard', label: 'Dashboard' },
 		{ href: '/transactions', label: 'Transactions' },
+		{ href: '/transfers', label: 'Transfers' },
+		{ href: '/categories', label: 'Categories' },
+		{ href: '/rules', label: 'Rules' },
 		{ href: '/accounts', label: 'Accounts' },
 		{ href: '/import', label: 'Import' }
 	];

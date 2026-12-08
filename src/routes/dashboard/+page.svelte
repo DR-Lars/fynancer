@@ -1,0 +1,141 @@
+<script lang="ts">
+	import CategoryBars from '$lib/components/CategoryBars.svelte';
+	import MonthlyChart from '$lib/components/MonthlyChart.svelte';
+	import { formatCents, formatDate } from '$lib/format';
+	import type { PageData } from './$types';
+
+	let { data }: { data: PageData } = $props();
+
+	const periods = [
+		['3m', '3 months'],
+		['6m', '6 months'],
+		['12m', '12 months'],
+		['24m', '24 months']
+	] as const;
+	const monthName = (m: string) =>
+		new Date(m + '-01T00:00:00Z').toLocaleDateString('nl-BE', {
+			month: 'long',
+			year: 'numeric',
+			timeZone: 'UTC'
+		});
+	const pct = (r: number | null) => (r === null ? '–' : `${Math.round(r * 100)}%`);
+	const netWorth = $derived(data.accounts.reduce((s, a) => s + (a.balanceCents ?? 0), 0));
+	const withBalance = $derived(data.accounts.filter((a) => a.balanceCents !== null).length);
+</script>
+
+<svelte:head><title>Dashboard · Fynancer</title></svelte:head>
+
+<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+	<div>
+		<h1 class="text-2xl font-semibold">Dashboard</h1>
+		<p class="text-sm text-slate-500">
+			{formatDate(data.range.from)} – {formatDate(data.range.to)} · data up to {formatDate(
+				data.range.last
+			)} · transfers between your own accounts excluded
+		</p>
+	</div>
+	<nav class="flex gap-1 rounded-lg bg-white p-1 text-sm shadow-sm">
+		{#each periods as [key, label] (key)}
+			<a
+				href="?p={key}"
+				class="rounded-md px-3 py-1 {data.period === key
+					? 'bg-slate-900 text-white'
+					: 'text-slate-600 hover:bg-slate-100'}">{label}</a
+			>
+		{/each}
+	</nav>
+</div>
+
+<div class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+	<div class="rounded-xl border border-slate-200 bg-white p-4">
+		<p class="text-xs text-slate-500">Income</p>
+		<p class="mt-1 text-xl font-semibold tabular-nums">{formatCents(data.totals.incomeCents)}</p>
+	</div>
+	<div class="rounded-xl border border-slate-200 bg-white p-4">
+		<p class="text-xs text-slate-500">Spending</p>
+		<p class="mt-1 text-xl font-semibold tabular-nums">{formatCents(-data.totals.spendingCents)}</p>
+		<p class="text-xs text-slate-400">{formatCents(-data.totals.avgSpendingCents)} per month</p>
+	</div>
+	<div class="rounded-xl border border-slate-200 bg-white p-4">
+		<p class="text-xs text-slate-500">Net</p>
+		<p class="mt-1 text-xl font-semibold tabular-nums">{formatCents(data.totals.netCents)}</p>
+	</div>
+	<div class="rounded-xl border border-slate-200 bg-white p-4">
+		<p class="text-xs text-slate-500">Savings rate</p>
+		<p class="mt-1 text-xl font-semibold tabular-nums">{pct(data.totals.savingsRate)}</p>
+		<p class="text-xs text-slate-400">(income − spending) / income</p>
+	</div>
+	<a
+		href="/transactions?category=none"
+		class="rounded-xl border border-slate-200 bg-white p-4 hover:border-slate-300"
+	>
+		<p class="text-xs text-slate-500">Uncategorised</p>
+		<p class="mt-1 text-xl font-semibold tabular-nums {data.uncategorised ? 'text-amber-700' : ''}">
+			{data.uncategorised}
+		</p>
+		<p class="text-xs text-slate-400">transactions to sort →</p>
+	</a>
+</div>
+
+<div class="grid gap-6 lg:grid-cols-5">
+	<section class="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-3">
+		<h2 class="mb-3 font-semibold">Income and spending per month</h2>
+		<MonthlyChart
+			months={data.monthly}
+			selected={data.selectedMonth}
+			hrefFor={(m) =>
+				data.selectedMonth === m ? `?p=${data.period}` : `?p=${data.period}&month=${m}`}
+		/>
+	</section>
+
+	<section class="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2">
+		<div class="mb-3 flex items-baseline justify-between">
+			<h2 class="font-semibold">
+				Spending by category
+				<span class="font-normal text-slate-500"
+					>· {data.selectedMonth ? monthName(data.selectedMonth) : 'whole period'}</span
+				>
+			</h2>
+			{#if data.selectedMonth}<a
+					href="?p={data.period}"
+					class="text-xs text-slate-500 hover:underline">whole period</a
+				>{/if}
+		</div>
+		<CategoryBars
+			items={data.byCategory}
+			hrefFor={(i) =>
+				`/transactions?direction=out&from=${data.range.catFrom}&to=${data.range.catTo}&category=${i.categoryId ?? 'none'}`}
+		/>
+	</section>
+</div>
+
+<section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+	<div class="mb-3 flex items-baseline justify-between">
+		<h2 class="font-semibold">Balances</h2>
+		{#if withBalance}
+			<p class="text-sm text-slate-500">
+				Total of known balances: <span class="font-medium text-slate-900 tabular-nums"
+					>{formatCents(netWorth)}</span
+				>
+			</p>
+		{/if}
+	</div>
+	<table class="w-full text-sm">
+		<tbody>
+			{#each data.accounts as a (a.id)}
+				<tr class="border-t border-slate-100">
+					<td class="py-2">{a.name}</td>
+					<td class="text-slate-500">{a.type}</td>
+					<td class="text-right tabular-nums">
+						{#if a.balanceCents !== null}
+							{formatCents(a.balanceCents, a.currency)}
+							<span class="text-xs text-slate-400">on {formatDate(a.balanceDate)}</span>
+						{:else}
+							<span class="text-xs text-slate-400">unknown (balance history comes in 2.3)</span>
+						{/if}
+					</td>
+				</tr>
+			{/each}
+		</tbody>
+	</table>
+</section>
