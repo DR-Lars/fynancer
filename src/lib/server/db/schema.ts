@@ -33,7 +33,8 @@ export const accountType = pgEnum('account_type', [
 	'savings',
 	'investment',
 	'cash',
-	'credit'
+	'credit',
+	'pension'
 ]);
 
 /**
@@ -70,6 +71,10 @@ export const accounts = pgTable('accounts', {
 	role: accountRole('role').notNull().default('other'),
 	/** How much should go into this account each month (savings roles). */
 	monthlyTargetCents: bigint('monthly_target_cents', { mode: 'number' }),
+	/** Pension savings: tax-deductible maximum per calendar year (e.g. €1.050 in 2026). */
+	yearlyCapCents: bigint('yearly_cap_cents', { mode: 'number' }),
+	/** Pension savings: tax reduction in percent on what was paid up to the cap (e.g. 30). */
+	taxRatePct: integer('tax_rate_pct'),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -390,9 +395,12 @@ export const securityTransactions = pgTable(
 		securityId: integer('security_id')
 			.notNull()
 			.references(() => securities.id, { onDelete: 'cascade' }),
-		batchId: integer('batch_id')
-			.notNull()
-			.references(() => importBatches.id, { onDelete: 'cascade' }),
+		/** The import it came from; null when entered by hand from a bank transaction. */
+		batchId: integer('batch_id').references(() => importBatches.id, { onDelete: 'cascade' }),
+		/** The bank transaction it was linked to by hand (cash that paid for the buy). */
+		transactionId: bigint('transaction_id', { mode: 'number' })
+			.unique()
+			.references(() => transactions.id, { onDelete: 'cascade' }),
 		date: date('date').notNull(),
 		valueDate: date('value_date'),
 		/** Buy, Sell, Dividend, … as the broker calls it. */
@@ -428,3 +436,15 @@ export const positionSnapshots = pgTable(
 	},
 	(t) => [primaryKey({ columns: [t.accountId, t.securityId, t.date] })]
 );
+
+// ---------------------------------------------------------------------------
+// Budgets (2.5)
+// ---------------------------------------------------------------------------
+
+/** Monthly budget per category (main or subcategory). Same amount every month. */
+export const budgets = pgTable('budgets', {
+	categoryId: integer('category_id')
+		.primaryKey()
+		.references(() => categories.id, { onDelete: 'cascade' }),
+	monthlyCents: bigint('monthly_cents', { mode: 'number' }).notNull()
+});
