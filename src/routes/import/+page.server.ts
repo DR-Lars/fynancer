@@ -3,6 +3,7 @@ import { db } from '$lib/server/db/client';
 import { parseBankFile, BANK_NAMES, ImportError } from '$lib/server/import';
 import { listAccounts } from '$lib/server/services/accounts';
 import { deleteImport, importBankFile, listImports } from '$lib/server/services/imports';
+import { refreshDerived } from '$lib/server/services/categorize';
 import type { Actions, PageServerLoad } from './$types';
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -81,7 +82,8 @@ export const actions: Actions = {
 				accountId: /^\d+$/.test(accountChoice) ? Number(accountChoice) : undefined,
 				newAccountName: accountChoice === 'new' ? newAccountName : undefined
 			});
-			return { summary: { ...summary, bankName: BANK_NAMES[summary.bank] } };
+			const derived = summary.inserted ? await refreshDerived(db()) : null;
+			return { summary: { ...summary, bankName: BANK_NAMES[summary.bank], derived } };
 		} catch (e) {
 			if (e instanceof ImportError) return fail(400, { error: e.message });
 			throw e;
@@ -92,6 +94,7 @@ export const actions: Actions = {
 		const id = Number((await request.formData()).get('id'));
 		if (!Number.isInteger(id)) return fail(400, { error: 'Invalid import.' });
 		await deleteImport(db(), id);
+		await refreshDerived(db());
 		return { deleted: id };
 	}
 };

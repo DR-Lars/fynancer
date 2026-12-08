@@ -110,6 +110,13 @@
 				{summary.inserted} new transactions, {summary.duplicates} already known,
 				{summary.skipped} skipped{#if summary.rejected}, {summary.rejected} refused payments{/if}.
 			</p>
+			{#if summary.derived}
+				<p class="mt-1">
+					{summary.derived.confirmed} transfers between your own accounts recognised{#if summary.derived.suggested},
+						<a href="/transfers" class="underline">{summary.derived.suggested} to review</a>{/if}.
+					{summary.derived.categorised} transactions categorised by rules.
+				</p>
+			{/if}
 			{#if summary.accounts.length}
 				<p class="mt-1">Account: {summary.accounts.map((a) => a.name).join(', ')}</p>
 			{/if}
