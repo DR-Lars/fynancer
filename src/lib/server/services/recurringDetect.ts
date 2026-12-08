@@ -168,6 +168,7 @@ export function detectRecurring(
 	}
 
 	const result: DetectedSeries[] = [];
+	const usedKeys = new Set<string>();
 	for (const [groupKey, group] of groups) {
 		const clusters = group.exact ? [group.txs] : clusterByAmount(group.txs);
 		for (const cluster of clusters) {
@@ -195,7 +196,11 @@ export function detectRecurring(
 
 			const amounts = rows.map((r) => r.amountCents);
 			const bucket = Math.round(Math.log(Math.abs(median(amounts))) / Math.log(AMOUNT_SPREAD));
-			const key = `${groupKey}|${bucket}`;
+			// Two amount clusters of one counterparty can round to the same bucket (e.g. a price
+			// that rose in steps). Clusters come smallest first, so the suffix stays stable.
+			let key = `${groupKey}|${bucket}`;
+			for (let n = 2; usedKeys.has(key); n++) key = `${groupKey}|${bucket}~${n}`;
+			usedKeys.add(key);
 			if (dismissed.has(key)) continue;
 
 			const last = rows.at(-1)!;

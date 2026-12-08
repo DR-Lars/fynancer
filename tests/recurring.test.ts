@@ -31,6 +31,23 @@ describe('addInterval', () => {
 });
 
 describe('detectRecurring', () => {
+	it('gives two amount clusters of one counterparty different keys', () => {
+		// Hetzner-like price steps: clusters [20 / 24,9 ×3] and [25,1 ×3] both have a median
+		// that rounds to the same amount bucket.
+		const rows = [
+			t('2024-12-02', -20.0),
+			t('2025-01-02', -24.9),
+			t('2025-02-02', -24.9),
+			t('2025-03-02', -24.9),
+			t('2025-04-02', -25.1),
+			t('2025-05-02', -25.1),
+			t('2025-06-02', -25.1)
+		];
+		const found = detectRecurring(rows, ends('2025-07-10'));
+		const keys = found.map((s) => s.key);
+		expect(new Set(keys).size).toBe(keys.length);
+	});
+
 	it('finds a monthly subscription with a price increase', () => {
 		const rows = [
 			t('2026-01-20', -9.99),
