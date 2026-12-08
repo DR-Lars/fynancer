@@ -8,6 +8,7 @@
 	const links = [
 		{ href: '/dashboard', label: 'Dashboard' },
 		{ href: '/transactions', label: 'Transactions' },
+		{ href: '/alerts', label: 'Alerts' },
 		{ href: '/review', label: 'Review' },
 		{ href: '/budgets', label: 'Budgets' },
 		{ href: '/envelopes', label: 'Envelopes' },
@@ -29,14 +30,18 @@
 <div class="min-h-screen bg-slate-50 text-slate-900">
 	{#if data.authenticated && page.url.pathname !== '/login'}
 		<header class="border-b border-slate-200 bg-white">
-			<nav class="mx-auto flex max-w-7xl items-center gap-6 px-6 py-3">
+			<nav class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-5 gap-y-2 px-6 py-3">
 				<a href="/" class="text-lg font-semibold">Fynancer</a>
 				{#each links as link (link.href)}
 					<a
 						href={link.href}
-						class="text-sm {page.url.pathname.startsWith(link.href)
+						class="text-sm whitespace-nowrap {page.url.pathname.startsWith(link.href)
 							? 'font-medium text-slate-900'
-							: 'text-slate-500 hover:text-slate-900'}">{link.label}</a
+							: 'text-slate-500 hover:text-slate-900'}"
+						>{link.label}{#if link.href === '/alerts' && data.newAlerts > 0}<span
+								class="ml-1 rounded-full bg-rose-600 px-1.5 py-0.5 text-xs font-medium text-white tabular-nums"
+								title="{data.newAlerts} new alerts">{data.newAlerts}</span
+							>{/if}</a
 					>
 				{/each}
 				{#if data.loginEnabled}

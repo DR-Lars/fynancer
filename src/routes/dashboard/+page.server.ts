@@ -10,6 +10,7 @@ import { currentBalances } from '$lib/server/services/balances';
 import { forecast } from '$lib/server/services/forecast';
 import { putAsideByRole } from '$lib/server/services/savings';
 import { budgetMonth } from '$lib/server/services/budgets';
+import { listAlerts } from '$lib/server/services/alerts';
 import type { PageServerLoad } from './$types';
 
 const PERIODS = { '3m': 3, '6m': 6, '12m': 12, '24m': 24 } as const;
@@ -52,6 +53,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	]);
 	const putAside = await putAsideByRole(db(), from, to);
 	const budget = await budgetMonth(db(), endMonth);
+	const newAlerts = (await listAlerts(db(), 'open')).filter((a) => a.status === 'new');
 
 	const income = monthly.reduce((s, m) => s + m.incomeCents, 0);
 	const spending = monthly.reduce((s, m) => s + m.expenseCents, 0);
@@ -87,6 +89,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			putAsideRate: income > 0 ? (putAside.shortTerm + putAside.longTerm) / income : null
 		},
 		uncategorised: uncategorised.total,
+		alerts: { count: newAlerts.length, top: newAlerts.slice(0, 3) },
 		hasRoles: accounts.some((a) => a.role !== 'other'),
 		budget: {
 			month: endMonth,

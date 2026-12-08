@@ -88,6 +88,28 @@
 	</a>
 </div>
 
+{#if data.alerts.count > 0}
+	<section class="mb-6 rounded-xl border border-amber-200 bg-amber-50/50 p-4">
+		<div class="mb-2 flex items-baseline justify-between">
+			<h2 class="font-semibold">
+				{data.alerts.count} new {data.alerts.count === 1 ? 'alert' : 'alerts'}
+			</h2>
+			<a href="/alerts" class="text-xs text-slate-600 hover:underline">all alerts →</a>
+		</div>
+		<ul class="space-y-1 text-sm">
+			{#each data.alerts.top as a (a.id)}
+				<li class="flex gap-2">
+					<span aria-hidden="true"
+						>{a.severity === 'critical' ? '⛔' : a.severity === 'warning' ? '⚠' : 'ℹ'}</span
+					>
+					<a href={a.href ?? '/alerts'} class="hover:underline">{a.title}</a>
+					<span class="text-slate-400">{formatDate(a.date)}</span>
+				</li>
+			{/each}
+		</ul>
+	</section>
+{/if}
+
 <div class="grid gap-6 lg:grid-cols-5">
 	<section class="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-3">
 		<h2 class="mb-3 font-semibold">Income and spending per month</h2>
