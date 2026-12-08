@@ -10,15 +10,30 @@ import {
 	type AccountType
 } from '$lib/server/services/accounts';
 import { refreshDerived } from '$lib/server/services/categorize';
+import { currentBalances, setManualBalance } from '$lib/server/services/balances';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async () => ({
-	accounts: (await listAccounts(db())).map((a) => ({
-		...a,
-		bankName: BANK_NAMES[a.bank as BankId] ?? a.bank
-	})),
-	types: ACCOUNT_TYPES
-});
+export const load: PageServerLoad = async () => {
+	const [list, current] = await Promise.all([listAccounts(db()), currentBalances(db())]);
+	return {
+		accounts: list.map((a) => {
+			const c = current.get(a.id);
+			return {
+				...a,
+				bankName:
+					a.bank === 'keytrade-portfolio'
+						? 'Keytrade portfolio'
+						: (BANK_NAMES[a.bank as BankId] ?? a.bank),
+				// Computed from the latest known balance and the transactions since (or before).
+				balanceCents: c?.cents ?? null,
+				balanceDate: c?.date ?? null,
+				balanceEstimated: c?.estimated ?? false
+			};
+		}),
+		types: ACCOUNT_TYPES,
+		today: new Date().toISOString().slice(0, 10)
+	};
+};
 
 function readType(form: FormData): AccountType | null {
 	const type = String(form.get('type')) as AccountType;
@@ -46,6 +61,25 @@ export const actions: Actions = {
 		}
 		await refreshDerived(db());
 		return { saved: id };
+	},
+
+	balance: async ({ request }) => {
+		const form = await request.formData();
+		const id = Number(form.get('id'));
+		const date = String(form.get('date') ?? '');
+		const cents = Math.round(
+			Number(
+				String(form.get('amount') ?? '')
+					.trim()
+					.replace(/\./g, '')
+					.replace(',', '.')
+			) * 100
+		);
+		if (!Number.isInteger(id) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(cents)) {
+			return fail(400, { error: 'Enter a date and an amount, e.g. 1234,56.' });
+		}
+		await setManualBalance(db(), id, date, cents);
+		return { balanceSaved: id };
 	},
 
 	create: async ({ request }) => {

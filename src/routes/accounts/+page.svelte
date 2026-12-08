@@ -113,9 +113,11 @@
 				<div class="min-w-28 pb-2 text-right tabular-nums">
 					{#if a.balanceCents !== null}
 						{formatCents(a.balanceCents, a.currency)}
-						<span class="block text-xs text-slate-400">on {formatDate(a.balanceDate)}</span>
+						<span class="block text-xs text-slate-400"
+							>{a.balanceEstimated ? 'invested, ' : ''}on {formatDate(a.balanceDate)}</span
+						>
 					{:else}
-						<span class="text-xs text-slate-400">no balance yet</span>
+						<span class="text-xs text-slate-400">balance unknown</span>
 					{/if}
 				</div>
 				<button class="rounded-md border border-slate-300 px-3 py-2 hover:bg-slate-50">Save</button>
@@ -123,6 +125,40 @@
 						>Saved</span
 					>{/if}
 			</form>
+			{#if a.type !== 'investment'}
+				<form
+					method="POST"
+					action="?/balance"
+					use:enhance
+					class="-mt-2 ml-4 flex flex-wrap items-center gap-2 rounded-b-xl border border-t-0 border-slate-200 bg-slate-50 px-4 py-2 text-xs"
+				>
+					<input type="hidden" name="id" value={a.id} />
+					<span class="text-slate-500">Known balance:</span>
+					<input
+						type="date"
+						name="date"
+						value={data.today}
+						class="rounded-md border-slate-300 py-1 text-xs"
+					/>
+					<input
+						name="amount"
+						inputmode="decimal"
+						placeholder="1234,56"
+						class="w-28 rounded-md border-slate-300 py-1 text-right text-xs"
+					/>
+					<button class="rounded-md border border-slate-300 bg-white px-2 py-1 hover:bg-slate-100"
+						>Set</button
+					>
+					<span class="text-slate-400"
+						>Used to calculate the balance history{a.bank === 'kbc'
+							? ' (not needed for KBC, its export has balances)'
+							: ''}.</span
+					>
+					{#if form && 'balanceSaved' in form && form.balanceSaved === a.id}<span
+							class="text-emerald-700">Saved</span
+						>{/if}
+				</form>
+			{/if}
 		{/each}
 	</div>
 {/if}
