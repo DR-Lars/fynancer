@@ -15,6 +15,13 @@
       "when": 1796688655043,
       "tag": "0001_categories_rules_transfers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796689794351,
+      "tag": "0002_recurring_investments",
+      "breakpoints": true
     }
   ]
 }

@@ -22,12 +22,19 @@ export interface TransactionFilter {
 	pageSize?: number;
 }
 
+/**
+ * Fully qualified "transactions"."id" for correlated subqueries. Drizzle leaves column names
+ * unqualified in single-table queries, and inside a subquery an unqualified "id" would bind
+ * to the subquery's own table.
+ */
+export const TX_ID = sql.raw('"transactions"."id"');
+
 /** A booked transaction that is not a transfer between own accounts counts in totals. */
 export const countsInTotals = sql`(
 	${transactions.status} = 'booked'
 	and not exists (
 		select 1 from ${transactionCategories} tc join ${categories} c on c.id = tc.category_id
-		where tc.transaction_id = ${transactions.id} and c.kind = 'transfer'
+		where tc.transaction_id = ${TX_ID} and c.kind = 'transfer'
 	)
 )`;
 
@@ -40,12 +47,12 @@ function conditions(f: TransactionFilter): SQL | undefined {
 	if (f.direction === 'out') parts.push(sql`${transactions.amountCents} < 0`);
 	if (f.category === 'none') {
 		parts.push(
-			sql`${transactions.status} = 'booked' and not exists (select 1 from ${transactionCategories} tc where tc.transaction_id = ${transactions.id})`
+			sql`${transactions.status} = 'booked' and not exists (select 1 from ${transactionCategories} tc where tc.transaction_id = ${TX_ID})`
 		);
 	} else if (typeof f.category === 'number') {
 		parts.push(sql`exists (
 			select 1 from ${transactionCategories} tc join ${categories} c on c.id = tc.category_id
-			where tc.transaction_id = ${transactions.id} and (c.id = ${f.category} or c.parent_id = ${f.category})
+			where tc.transaction_id = ${TX_ID} and (c.id = ${f.category} or c.parent_id = ${f.category})
 		)`);
 	}
 	if (f.search?.trim()) {
@@ -76,7 +83,7 @@ const categoryInfo = sql<
 	from ${transactionCategories} tc
 	join ${categories} c on c.id = tc.category_id
 	left join ${categories} p on p.id = c.parent_id
-	where tc.transaction_id = ${transactions.id}
+	where tc.transaction_id = ${TX_ID}
 )`;
 
 export async function listTransactions(db: Db, f: TransactionFilter) {
@@ -122,7 +129,7 @@ export async function listTransactions(db: Db, f: TransactionFilter) {
 				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} < 0 and ${countsInTotals}), 0)::bigint`.mapWith(
 					Number
 				),
-			uncategorised: sql<number>`count(*) filter (where ${transactions.status} = 'booked' and not exists (select 1 from ${transactionCategories} tc where tc.transaction_id = ${transactions.id}))::int`
+			uncategorised: sql<number>`count(*) filter (where ${transactions.status} = 'booked' and not exists (select 1 from ${transactionCategories} tc where tc.transaction_id = ${TX_ID}))::int`
 		})
 		.from(transactions)
 		.where(where);

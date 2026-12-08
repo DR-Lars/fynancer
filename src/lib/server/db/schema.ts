@@ -16,6 +16,7 @@ import {
 	index,
 	primaryKey,
 	real,
+	numeric,
 	check,
 	type AnyPgColumn
 } from 'drizzle-orm/pg-core';
@@ -284,4 +285,125 @@ export const transferRejections = pgTable(
 			sql`coalesce(${t.otherTransactionId}, 0)`
 		)
 	]
+);
+
+// ---------------------------------------------------------------------------
+// Recurring payments (2.1)
+// ---------------------------------------------------------------------------
+
+export const recurringInterval = pgEnum('recurring_interval', [
+	'weekly',
+	'monthly',
+	'quarterly',
+	'yearly'
+]);
+export const recurringStatus = pgEnum('recurring_status', ['active', 'late', 'ended']);
+
+/** Detected series. Fully recomputed by refreshDerived; dismissed keys are skipped. */
+export const recurringSeries = pgTable(
+	'recurring_series',
+	{
+		id: serial('id').primaryKey(),
+		/** Stable identity across recomputes: account | direction | group | amount bucket. */
+		key: text('key').notNull().unique(),
+		accountId: integer('account_id')
+			.notNull()
+			.references(() => accounts.id, { onDelete: 'cascade' }),
+		direction: text('direction').$type<'in' | 'out'>().notNull(),
+		label: text('label').notNull(),
+		counterpartyIban: text('counterparty_iban'),
+		interval: recurringInterval('interval').notNull(),
+		lastAmountCents: bigint('last_amount_cents', { mode: 'number' }).notNull(),
+		previousAmountCents: bigint('previous_amount_cents', { mode: 'number' }),
+		averageAmountCents: bigint('average_amount_cents', { mode: 'number' }).notNull(),
+		yearlyCents: bigint('yearly_cents', { mode: 'number' }).notNull(),
+		occurrences: integer('occurrences').notNull(),
+		firstDate: date('first_date').notNull(),
+		lastDate: date('last_date').notNull(),
+		nextDate: date('next_date').notNull(),
+		status: recurringStatus('status').notNull(),
+		categoryId: integer('category_id').references(() => categories.id, { onDelete: 'set null' })
+	},
+	(t) => [index('recurring_series_account_idx').on(t.accountId)]
+);
+
+export const recurringOccurrences = pgTable(
+	'recurring_occurrences',
+	{
+		seriesId: integer('series_id')
+			.notNull()
+			.references(() => recurringSeries.id, { onDelete: 'cascade' }),
+		transactionId: bigint('transaction_id', { mode: 'number' })
+			.notNull()
+			.references(() => transactions.id, { onDelete: 'cascade' })
+	},
+	(t) => [primaryKey({ columns: [t.seriesId, t.transactionId] })]
+);
+
+/** Series the user marked "not recurring". */
+export const recurringDismissals = pgTable('recurring_dismissals', {
+	key: text('key').primaryKey(),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+// ---------------------------------------------------------------------------
+// Investments (2.3)
+// ---------------------------------------------------------------------------
+
+export const securities = pgTable('securities', {
+	id: serial('id').primaryKey(),
+	/** Always text, leading zeros stripped ("0093502762" and 93502762 are the same). */
+	symbol: text('symbol').notNull().unique(),
+	name: text('name').notNull(),
+	type: text('type'),
+	currency: char('currency', { length: 3 }).notNull().default('EUR')
+});
+
+export const securityTransactions = pgTable(
+	'security_transactions',
+	{
+		id: bigserial('id', { mode: 'number' }).primaryKey(),
+		accountId: integer('account_id')
+			.notNull()
+			.references(() => accounts.id, { onDelete: 'cascade' }),
+		securityId: integer('security_id')
+			.notNull()
+			.references(() => securities.id, { onDelete: 'cascade' }),
+		batchId: integer('batch_id')
+			.notNull()
+			.references(() => importBatches.id, { onDelete: 'cascade' }),
+		date: date('date').notNull(),
+		valueDate: date('value_date'),
+		/** Buy, Sell, Dividend, … as the broker calls it. */
+		type: text('type').notNull(),
+		quantity: numeric('quantity', { precision: 20, scale: 8 }).notNull(),
+		price: numeric('price', { precision: 20, scale: 8 }),
+		fxRate: numeric('fx_rate', { precision: 20, scale: 8 }),
+		amountCents: bigint('amount_cents', { mode: 'number' }).notNull(),
+		dedupHash: text('dedup_hash').notNull()
+	},
+	(t) => [uniqueIndex('security_transactions_dedup_uq').on(t.accountId, t.dedupHash)]
+);
+
+/** Holdings as the broker reported them on the export date. */
+export const positionSnapshots = pgTable(
+	'position_snapshots',
+	{
+		accountId: integer('account_id')
+			.notNull()
+			.references(() => accounts.id, { onDelete: 'cascade' }),
+		securityId: integer('security_id')
+			.notNull()
+			.references(() => securities.id, { onDelete: 'cascade' }),
+		date: date('date').notNull(),
+		batchId: integer('batch_id')
+			.notNull()
+			.references(() => importBatches.id, { onDelete: 'cascade' }),
+		quantity: numeric('quantity', { precision: 20, scale: 8 }).notNull(),
+		averagePrice: numeric('average_price', { precision: 20, scale: 8 }),
+		lastPrice: numeric('last_price', { precision: 20, scale: 8 }),
+		costCents: bigint('cost_cents', { mode: 'number' }),
+		marketValueCents: bigint('market_value_cents', { mode: 'number' }).notNull()
+	},
+	(t) => [primaryKey({ columns: [t.accountId, t.securityId, t.date] })]
 );
