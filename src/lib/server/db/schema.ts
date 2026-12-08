@@ -448,3 +448,45 @@ export const budgets = pgTable('budgets', {
 		.references(() => categories.id, { onDelete: 'cascade' }),
 	monthlyCents: bigint('monthly_cents', { mode: 'number' }).notNull()
 });
+
+// ---------------------------------------------------------------------------
+// Settings and alerts (3.1)
+// ---------------------------------------------------------------------------
+
+/** Editable settings (thresholds that change over time), one JSON value per key. */
+export const settings = pgTable('settings', {
+	key: text('key').primaryKey(),
+	value: jsonb('value').notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const alertSeverity = pgEnum('alert_severity', ['info', 'warning', 'critical']);
+export const alertStatus = pgEnum('alert_status', ['new', 'seen', 'dismissed']);
+
+/**
+ * Alerts, recomputed by refreshDerived. The key is stable across recomputes, so whether you
+ * have seen or dismissed an alert is kept; alerts whose reason is gone are removed.
+ */
+export const alerts = pgTable(
+	'alerts',
+	{
+		id: serial('id').primaryKey(),
+		key: text('key').notNull().unique(),
+		type: text('type').notNull(),
+		severity: alertSeverity('severity').notNull(),
+		/** The day it is about (a transaction date, the end of a month…). */
+		date: date('date').notNull(),
+		title: text('title').notNull(),
+		detail: text('detail'),
+		/** Where "open" leads (a transaction, the budgets page…). */
+		href: text('href'),
+		transactionId: bigint('transaction_id', { mode: 'number' }).references(() => transactions.id, {
+			onDelete: 'cascade'
+		}),
+		accountId: integer('account_id').references(() => accounts.id, { onDelete: 'cascade' }),
+		amountCents: bigint('amount_cents', { mode: 'number' }),
+		status: alertStatus('status').notNull().default('new'),
+		firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [index('alerts_date_idx').on(t.date)]
+);

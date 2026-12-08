@@ -36,6 +36,13 @@
       "when": 1796692146125,
       "tag": "0004_budgets_pension_links",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796696435879,
+      "tag": "0005_settings_alerts",
+      "breakpoints": true
     }
   ]
 }
