@@ -83,6 +83,17 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		expect(ten.total).toBe(10);
 	});
 
+	it('creates the KBC account from the IBAN in a ;-delimited export', async () => {
+		const s = await importBankFile(db, {
+			filename: 'kbc2.csv',
+			bytes: fixture('kbc-semicolon.csv')
+		});
+		expect(s).toMatchObject({ inserted: 147, duplicates: 0, warnings: [] });
+		expect(s.accounts).toEqual([{ id: expect.any(Number), name: 'KBC ····2345' }]);
+		const acc = (await listAccounts(db)).find((a) => a.iban === 'BE12345678912345')!;
+		expect(acc.balanceCents).toBe(10000);
+	});
+
 	it('keeps refused Hello Bank payments out of the totals', async () => {
 		const s = await importBankFile(db, {
 			filename: 'hb.csv',

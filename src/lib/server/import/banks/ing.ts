@@ -17,7 +17,7 @@ import {
  */
 export const ingParser = defineCsvBank({
 	id: 'ing',
-	delimiter: ';',
+	delimiters: [';', ','],
 	requiredColumns: [
 		'Account Number',
 		'Counterparty account',

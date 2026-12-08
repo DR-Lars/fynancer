@@ -113,6 +113,28 @@ describe('KBC', () => {
 	});
 });
 
+describe('KBC with ; delimiter (real layout)', () => {
+	const r = parseBankFile(fixture('kbc-semicolon.csv'));
+	it('is detected', () => expect(r.bank).toBe('kbc'));
+	it('reads account, counterparty and free text', () => {
+		expect(r.transactions).toHaveLength(147);
+		expect(sum(r.transactions)).toBe(-11000);
+		expect(r.warnings).toEqual([]);
+		expect(r.transactions[2]).toMatchObject({
+			accountIban: 'BE12345678912345',
+			counterpartyIban: 'BE72735063634816',
+			counterpartyBic: 'KREDBEBBXXX',
+			description: 'Gestort geld 275 - 193',
+			structuredReference: null,
+			amountCents: -8300,
+			balanceAfterCents: 20900
+		});
+		expect(r.transactions.find((t) => t.counterpartyIban?.startsWith('NL'))?.counterpartyIban).toBe(
+			'NL94DEUT7023221035'
+		);
+	});
+});
+
 describe('Hello Bank', () => {
 	const r = parseBankFile(fixture('hellobank.csv'));
 	it('is detected', () => expect(r.bank).toBe('hellobank'));

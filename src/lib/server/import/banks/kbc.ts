@@ -11,14 +11,14 @@ import {
 } from '../util';
 
 /**
- * KBC CSV export. Comma-delimited with quoted amounts ("-193,00").
+ * KBC CSV export. Seen with both ";" and "," as delimiter (with "," the amounts are quoted).
  * Careful: "Valuta" is the VALUE DATE here, the currency is "Munt".
  * "Afschriftnummer" is shared by several rows, so it is not used as a unique reference.
  * "Saldo" is the balance after each row and is used to check that no rows are missing.
  */
 export const kbcParser = defineCsvBank({
 	id: 'kbc',
-	delimiter: ',',
+	delimiters: [';', ','],
 	requiredColumns: ['Rekeningnummer', 'Afschriftnummer', 'Datum', 'Valuta', 'Bedrag', 'Saldo'],
 	mapRow(r) {
 		const saldo = emptyToNull(r['Saldo']);

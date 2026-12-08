@@ -16,7 +16,7 @@ import {
  */
 export const keytradeParser = defineCsvBank({
 	id: 'keytrade',
-	delimiter: ';',
+	delimiters: [';', ','],
 	requiredColumns: ['Extract', 'Date', 'Value date', 'IBAN', 'Amount'],
 	mapRow(r) {
 		return {

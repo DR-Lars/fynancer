@@ -1,4 +1,4 @@
-import { readCsv } from './util';
+import { firstLine, readCsv } from './util';
 import {
 	ImportError,
 	type BankId,
@@ -13,7 +13,8 @@ type RowResult =
 
 interface CsvBankDefinition {
 	id: BankId;
-	delimiter: string;
+	/** Accepted delimiters; the one that makes the header match is used. */
+	delimiters: string[];
 	/** Columns that must all be present in the header (case-insensitive). */
 	requiredColumns: string[];
 	mapRow(row: Record<string, string>): RowResult;
@@ -27,14 +28,20 @@ function headerColumns(headerLine: string, delimiter: string): string[] {
 
 export function defineCsvBank(def: CsvBankDefinition): BankParser {
 	const required = def.requiredColumns.map((c) => c.toLowerCase());
+	const delimiterFor = (headerLine: string) =>
+		def.delimiters.find((d) => {
+			const cols = headerColumns(headerLine.replace(/^\uFEFF/, ''), d);
+			return required.every((c) => cols.includes(c));
+		});
 	return {
 		id: def.id,
 		matches(headerLine) {
-			const cols = headerColumns(headerLine.replace(/^﻿/, ''), def.delimiter);
-			return required.every((c) => cols.includes(c));
+			return delimiterFor(headerLine) !== undefined;
 		},
 		parse(text): ParseResult {
-			const rows = readCsv(text, def.delimiter);
+			const delimiter = delimiterFor(firstLine(text));
+			if (!delimiter) throw new ImportError(`This is not a ${def.id} export.`);
+			const rows = readCsv(text, delimiter);
 			const result: ParseResult = { bank: def.id, transactions: [], skipped: [], warnings: [] };
 			const errors: string[] = [];
 

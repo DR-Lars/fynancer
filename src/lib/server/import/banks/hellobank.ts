@@ -19,7 +19,7 @@ import {
  */
 export const helloBankParser = defineCsvBank({
 	id: 'hellobank',
-	delimiter: ';',
+	delimiters: [';', ','],
 	requiredColumns: ['Volgnummer', 'Uitvoeringsdatum', 'Bedrag', 'Valuta rekening', 'Status'],
 	mapRow(r) {
 		const status = (r['Status'] ?? '').toLowerCase();
