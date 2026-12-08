@@ -80,6 +80,7 @@ export interface AccountSeries {
 	accountId: number;
 	name: string;
 	type: string;
+	role: string;
 	/** One value per requested date; null when unknown. */
 	values: (number | null)[];
 	/** True for dates where the value is an estimate (investments before the first snapshot). */
@@ -93,7 +94,7 @@ export interface AccountSeries {
  */
 export async function balanceSeries(db: Db, dates: string[]): Promise<AccountSeries[]> {
 	const own = await db
-		.select({ id: accounts.id, name: accounts.name, type: accounts.type })
+		.select({ id: accounts.id, name: accounts.name, type: accounts.type, role: accounts.role })
 		.from(accounts)
 		.where(eq(accounts.isOwn, true))
 		.orderBy(accounts.name);
@@ -108,7 +109,7 @@ export async function balanceSeries(db: Db, dates: string[]): Promise<AccountSer
 				values.push(v?.cents ?? null);
 				estimated.push(v?.estimated ?? false);
 			}
-			out.push({ accountId: a.id, name: a.name, type: a.type, values, estimated });
+			out.push({ accountId: a.id, name: a.name, type: a.type, role: a.role, values, estimated });
 			continue;
 		}
 		const { anchor, daily } = await cashAccountData(db, a.id);
@@ -117,6 +118,7 @@ export async function balanceSeries(db: Db, dates: string[]): Promise<AccountSer
 			accountId: a.id,
 			name: a.name,
 			type: a.type,
+			role: a.role,
 			values: dates.map((d) =>
 				anchor && first && d >= first.slice(0, 7) + '-01' ? balanceOn(d, anchor, daily) : null
 			),

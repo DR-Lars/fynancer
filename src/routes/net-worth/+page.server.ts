@@ -39,17 +39,20 @@ export const load: PageServerLoad = async ({ url }) => {
 		balanceSeries(db(), dates),
 		currentPositions(db())
 	]);
+	// Business accounts are shown, but not counted in your personal net worth.
 	const points = dates.map((date, i) => {
 		const parts = series.map((s) => ({
 			label: s.name,
 			cents: s.values[i],
-			note: s.estimated[i] ? 'invested' : undefined
+			note:
+				s.role === 'business' ? 'business, not counted' : s.estimated[i] ? 'invested' : undefined,
+			counted: s.role !== 'business'
 		}));
-		const knownParts = parts.filter((p) => p.cents !== null);
+		const knownParts = parts.filter((p) => p.cents !== null && p.counted);
 		return {
 			date,
 			cents: knownParts.length ? knownParts.reduce((s, p) => s + p.cents!, 0) : null,
-			details: parts
+			details: parts.map(({ counted: _, ...p }) => p)
 		};
 	});
 	return {
@@ -58,6 +61,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		series: series.map((s) => ({
 			name: s.name,
 			type: s.type,
+			business: s.role === 'business',
 			latest: s.values.at(-1),
 			estimated: s.estimated.at(-1),
 			known: s.values.some((v) => v !== null)

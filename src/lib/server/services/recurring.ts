@@ -9,7 +9,7 @@ import {
 	transactions
 } from '../db/schema';
 import { detectRecurring, type RecurringInput } from './recurringDetect';
-import { countsInTotals, TX_ID } from './transactions';
+import { isTransferSql, TX_ID } from './transactions';
 
 /** Recomputes all recurring series (called from refreshDerived). */
 export async function refreshRecurring(db: Db): Promise<number> {
@@ -22,12 +22,13 @@ export async function refreshRecurring(db: Db): Promise<number> {
 			counterpartyIban: transactions.counterpartyIban,
 			counterpartyName: transactions.counterpartyName,
 			transactionType: transactions.transactionType,
+			isTransfer: sql<boolean>`${isTransferSql}`,
 			categoryId: sql<
 				number | null
 			>`(select tc.category_id from transaction_categories tc where tc.transaction_id = ${TX_ID} order by tc.id limit 1)`
 		})
 		.from(transactions)
-		.where(countsInTotals);
+		.where(eq(transactions.status, 'booked'));
 
 	const ends = await db
 		.select({
@@ -80,6 +81,8 @@ export async function listRecurring(db: Db) {
 			lastDate: recurringSeries.lastDate,
 			nextDate: recurringSeries.nextDate,
 			status: recurringSeries.status,
+			isTransfer: recurringSeries.isTransfer,
+			accountRole: accounts.role,
 			categoryName: categories.name
 		})
 		.from(recurringSeries)

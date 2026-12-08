@@ -122,3 +122,17 @@ describe('detectRecurring', () => {
 		});
 	});
 });
+
+describe('detectRecurring with transfers', () => {
+	it('keeps a monthly transfer apart from payments to the same IBAN', () => {
+		const transfers = ['2026-01-01', '2026-02-01', '2026-03-01'].map((d) =>
+			t(d, -250, { counterpartyIban: 'BEOWN', isTransfer: true })
+		);
+		const payments = ['2026-01-15', '2026-02-15', '2026-03-15'].map((d) =>
+			t(d, -240, { counterpartyIban: 'BEOWN' })
+		);
+		const found = detectRecurring([...transfers, ...payments], ends('2026-03-20'));
+		expect(found).toHaveLength(2);
+		expect(found.find((f) => f.isTransfer)?.lastAmountCents).toBe(-25000);
+	});
+});

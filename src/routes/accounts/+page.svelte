@@ -20,9 +20,11 @@
 </div>
 
 <p class="mb-4 text-sm text-slate-500">
-	Money moving between accounts marked <em>my own account</em> is a transfer and doesn't count as income
-	or spending. Fill in the IBAN of accounts whose export doesn't contain it (Keytrade), and add accounts
-	you don't import (e.g. a savings account) so transfers to them are recognised.
+	Your accounts are your envelopes: give each one a <em>role</em>. Business accounts are kept out of
+	your personal income, spending, savings rate and net worth. Money moving between accounts marked
+	<em>my own account</em> is a transfer and doesn't count as income or spending (except between a personal
+	and a business account). Fill in the IBAN of accounts whose export doesn't contain it (Keytrade), and
+	add accounts you don't import (e.g. a savings account) so transfers to them are recognised.
 </p>
 
 {#if form && 'error' in form}
@@ -56,6 +58,14 @@
 			<span class="block text-slate-500">Type</span>
 			<select name="type" class="rounded-md border-slate-300 text-sm">
 				{#each data.types as t (t)}<option value={t}>{t}</option>{/each}
+			</select>
+		</label>
+		<label>
+			<span class="block text-slate-500">Role</span>
+			<select name="role" class="rounded-md border-slate-300 text-sm">
+				{#each data.roles as r (r.value)}<option value={r.value} selected={r.value === 'other'}
+						>{r.label}</option
+					>{/each}
 			</select>
 		</label>
 		<button class="rounded-md bg-slate-900 px-3 py-2 text-white">Add</button>
@@ -100,6 +110,35 @@
 						{/each}
 					</select>
 				</label>
+				<label>
+					<span class="block text-slate-500">Role</span>
+					<select name="role" class="rounded-md border-slate-300 text-sm">
+						{#each data.roles as r (r.value)}
+							<option value={r.value} selected={a.role === r.value}>{r.label}</option>
+						{/each}
+					</select>
+				</label>
+				{#if a.role === 'short_term' || a.role === 'long_term'}
+					<label>
+						<span class="block text-slate-500">Monthly target (€)</span>
+						<input
+							name="target"
+							inputmode="decimal"
+							value={a.monthlyTargetCents !== null
+								? (a.monthlyTargetCents / 100).toFixed(2).replace('.', ',')
+								: ''}
+							placeholder={a.suggestedTargetCents
+								? (a.suggestedTargetCents / 100).toFixed(2).replace('.', ',')
+								: 'e.g. 250'}
+							class="w-28 rounded-md border-slate-300 text-right text-sm"
+						/>
+						{#if a.suggestedTargetCents && a.monthlyTargetCents === null}
+							<span class="block text-[11px] text-slate-400"
+								>you move ~{formatCents(a.suggestedTargetCents)}/mo</span
+							>
+						{/if}
+					</label>
+				{/if}
 				<label class="flex items-center gap-2 pb-2">
 					<input type="checkbox" name="isOwn" checked={a.isOwn} class="rounded border-slate-300" />
 					<span>My own account</span>

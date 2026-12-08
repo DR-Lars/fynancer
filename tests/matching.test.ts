@@ -131,3 +131,42 @@ describe('transfer matching with IBANs that contradict', () => {
 		]);
 	});
 });
+
+describe('transfer matching with account roles and fund trades', () => {
+	const scoped = [
+		{ id: 1, iban: 'BE11111111111111', name: 'ING', scope: 'personal' as const },
+		{ id: 2, iban: 'BE22222222222222', name: 'Hello Bank', scope: 'business' as const },
+		{ id: 3, iban: null, name: 'Keytrade', scope: 'personal' as const }
+	];
+	it('never treats money between a personal and a business account as a transfer', () => {
+		const out = tx(1, '2026-03-02', -500, 'BE22222222222222');
+		const inn = tx(2, '2026-03-02', 500, 'BE11111111111111');
+		expect(matchTransfers([out, inn], scoped)).toEqual([]);
+	});
+	it('matches the cash for a fund purchase within 5 days', () => {
+		const cash = tx(3, '2026-11-19', -100);
+		const other = tx(3, '2026-11-19', -42);
+		const res = matchTransfers([cash, other], scoped, new Set(), [
+			{ date: '2026-11-18', amountCents: 10000, accountId: 9, accountName: 'Keytrade funds' }
+		]);
+		expect(res).toEqual([
+			expect.objectContaining({
+				outId: cash.id,
+				inId: null,
+				outAccountId: 3,
+				inAccountId: 9,
+				status: 'confirmed'
+			})
+		]);
+		expect(res[0].reason).toContain('fund purchase');
+	});
+	it('uses each fund trade only once', () => {
+		const a = tx(3, '2026-11-19', -100);
+		const b = tx(3, '2026-11-20', -100);
+		const res = matchTransfers([a, b], scoped, new Set(), [
+			{ date: '2026-11-18', amountCents: 10000, accountId: 9, accountName: 'Keytrade funds' }
+		]);
+		expect(res).toHaveLength(1);
+		expect(res[0].outId).toBe(a.id);
+	});
+});

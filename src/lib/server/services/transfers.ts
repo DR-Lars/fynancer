@@ -3,6 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { Db } from '../db';
 import {
 	accounts,
+	securityTransactions,
 	transactionCategories,
 	transactions,
 	transferRejections,
@@ -25,11 +26,27 @@ export interface OwnAccount {
 	id: number;
 	iban: string | null;
 	name: string;
+	/** Money between a personal and a business account is real income/spending, not a transfer. */
+	scope?: 'personal' | 'business';
 }
+
+/** A fund buy (positive) or sell (negative) on an investment account, from the portfolio import. */
+export interface FundTrade {
+	date: string;
+	/** Cash that left the current account for a buy (positive), or came back for a sell (negative). */
+	amountCents: number;
+	accountId: number;
+	accountName: string;
+}
+
+/** Max days between a fund trade and the matching cash movement. */
+export const FUND_TRADE_WINDOW_DAYS = 5;
 
 export interface DetectedTransfer {
 	outId: number | null;
 	inId: number | null;
+	outAccountId: number;
+	inAccountId: number;
 	status: 'confirmed' | 'suggested';
 	reason: string;
 }
@@ -46,13 +63,20 @@ const dayDiff = (a: string, b: string) =>
  *    If several incoming rows fit equally well, the pair is only suggested.
  * 2. One side only: the counterparty IBAN is one of your own accounts, but the other side
  *    isn't imported (yet). Confirmed.
+ * 3. Fund trades: cash leaving (or entering) a personal account for a fund buy (sell) from
+ *    the portfolio import, same amount within 5 days. Confirmed.
+ * Only accounts in the same scope match: money between a personal and a business account is
+ * real income or spending.
  */
 export function matchTransfers(
 	txs: TransferCandidate[],
 	own: OwnAccount[],
-	rejectedPairs: Set<string> = new Set()
+	rejectedPairs: Set<string> = new Set(),
+	fundTrades: FundTrade[] = []
 ): DetectedTransfer[] {
 	const ownIds = new Set(own.map((a) => a.id));
+	const scopeOf = new Map(own.map((a) => [a.id, a.scope ?? 'personal']));
+	const sameScope = (a: number, b: number) => scopeOf.get(a) === scopeOf.get(b);
 	const ibanOf = new Map(own.map((a) => [a.id, a.iban]));
 	const accountByIban = new Map(own.filter((a) => a.iban).map((a) => [a.iban!, a]));
 	const nameOf = new Map(own.map((a) => [a.id, a.name]));
@@ -87,6 +111,7 @@ export function matchTransfers(
 				(i) =>
 					!used.has(i.id) &&
 					i.accountId !== out.accountId &&
+					sameScope(i.accountId, out.accountId) &&
 					dayDiff(i.bookingDate, out.bookingDate) <= TRANSFER_WINDOW_DAYS &&
 					!rejectedPairs.has(`${out.id}:${i.id}`) &&
 					ibanCompatible(out.counterpartyIban, i.accountId) &&
@@ -112,6 +137,8 @@ export function matchTransfers(
 		result.push({
 			outId: out.id,
 			inId: best.i.id,
+			outAccountId: out.accountId,
+			inAccountId: best.i.accountId,
 			status: best.ibanEvidence && !tie ? 'confirmed' : 'suggested',
 			reason: best.ibanEvidence
 				? `${route}: same amount, IBAN matches${tie ? ' (several possible matches)' : ''}`
@@ -122,17 +149,47 @@ export function matchTransfers(
 	for (const t of candidates) {
 		if (used.has(t.id) || !t.counterpartyIban) continue;
 		const other = accountByIban.get(t.counterpartyIban);
-		if (!other || other.id === t.accountId) continue;
+		if (!other || other.id === t.accountId || !sameScope(other.id, t.accountId)) continue;
 		if (rejectedPairs.has(`${t.id}:`)) continue;
 		used.add(t.id);
 		result.push({
 			outId: t.amountCents < 0 ? t.id : null,
 			inId: t.amountCents > 0 ? t.id : null,
+			outAccountId: t.amountCents < 0 ? t.accountId : other.id,
+			inAccountId: t.amountCents < 0 ? other.id : t.accountId,
 			status: 'confirmed',
 			reason:
 				t.amountCents < 0
 					? `${nameOf.get(t.accountId)} → ${other.name}: counterparty is your own account`
 					: `${other.name} → ${nameOf.get(t.accountId)}: counterparty is your own account`
+		});
+	}
+	// 3. Cash for fund buys/sells: a movement of the same amount within 5 days of a trade
+	//    on an investment account is a transfer into (or out of) that investment account.
+	const trades = [...fundTrades].sort((a, b) => a.date.localeCompare(b.date));
+	for (const trade of trades) {
+		const match = candidates
+			.filter(
+				(t) =>
+					!used.has(t.id) &&
+					scopeOf.get(t.accountId) === 'personal' &&
+					t.amountCents === -trade.amountCents &&
+					dayDiff(t.bookingDate, trade.date) <= FUND_TRADE_WINDOW_DAYS &&
+					!rejectedPairs.has(`${t.id}:`)
+			)
+			.sort((a, b) => dayDiff(a.bookingDate, trade.date) - dayDiff(b.bookingDate, trade.date))[0];
+		if (!match) continue;
+		used.add(match.id);
+		result.push({
+			outId: match.amountCents < 0 ? match.id : null,
+			inId: match.amountCents > 0 ? match.id : null,
+			outAccountId: match.amountCents < 0 ? match.accountId : trade.accountId,
+			inAccountId: match.amountCents < 0 ? trade.accountId : match.accountId,
+			status: 'confirmed',
+			reason:
+				match.amountCents < 0
+					? `${nameOf.get(match.accountId)} → ${trade.accountName}: fund purchase`
+					: `${trade.accountName} → ${nameOf.get(match.accountId)}: fund sale`
 		});
 	}
 	return result;
@@ -152,10 +209,33 @@ export async function detectTransfers(db: Db): Promise<{ confirmed: number; sugg
 		await tx.delete(transfers).where(eq(transfers.manual, false));
 
 		// 2. Inputs.
-		const own = await tx
-			.select({ id: accounts.id, iban: accounts.iban, name: accounts.name })
-			.from(accounts)
-			.where(eq(accounts.isOwn, true));
+		const own = (
+			await tx
+				.select({ id: accounts.id, iban: accounts.iban, name: accounts.name, role: accounts.role })
+				.from(accounts)
+				.where(eq(accounts.isOwn, true))
+		).map((a) => ({
+			...a,
+			scope: a.role === 'business' ? ('business' as const) : ('personal' as const)
+		}));
+		const trades = await tx
+			.select({
+				date: securityTransactions.date,
+				type: securityTransactions.type,
+				amountCents: securityTransactions.amountCents,
+				accountId: securityTransactions.accountId,
+				accountName: accounts.name
+			})
+			.from(securityTransactions)
+			.innerJoin(accounts, eq(accounts.id, securityTransactions.accountId));
+		const fundTrades: FundTrade[] = trades
+			.filter((t) => /^(buy|sell)/i.test(t.type))
+			.map((t) => ({
+				date: t.date,
+				amountCents: /^sell/i.test(t.type) ? -Math.abs(t.amountCents) : Math.abs(t.amountCents),
+				accountId: t.accountId,
+				accountName: t.accountName
+			}));
 		const manualTransfers = await tx.select().from(transfers);
 		const locked = new Set(
 			manualTransfers
@@ -195,12 +275,14 @@ export async function detectTransfers(db: Db): Promise<{ confirmed: number; sugg
 		).filter((t) => !locked.has(t.id));
 
 		// 3. Match and store.
-		const found = matchTransfers(txs, own, rejectedPairs);
+		const found = matchTransfers(txs, own, rejectedPairs, fundTrades);
 		for (let i = 0; i < found.length; i += 500) {
 			await tx.insert(transfers).values(
 				found.slice(i, i + 500).map((f) => ({
 					outTransactionId: f.outId,
 					inTransactionId: f.inId,
+					outAccountId: f.outAccountId,
+					inAccountId: f.inAccountId,
 					status: f.status,
 					reason: f.reason
 				}))

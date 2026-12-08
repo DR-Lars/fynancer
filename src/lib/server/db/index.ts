@@ -5,7 +5,8 @@ import * as schema from './schema';
 export type Db = PostgresJsDatabase<typeof schema>;
 
 export function createDb(url: string): { db: Db; client: postgres.Sql } {
-	const client = postgres(url, { max: 10 });
+	// onnotice: Postgres NOTICEs (e.g. "already exists, skipping" during migrations) are not errors.
+	const client = postgres(url, { max: 10, onnotice: () => {} });
 	return { db: drizzle(client, { schema }), client };
 }
 

@@ -36,6 +36,19 @@ export const accountType = pgEnum('account_type', [
 	'credit'
 ]);
 
+/**
+ * What an account is for. Lars uses his accounts as envelopes: main (income and daily
+ * spending), short-term savings, long-term savings & investments, and business.
+ * Business accounts are kept out of personal income, spending, savings rate and net worth.
+ */
+export const accountRole = pgEnum('account_role', [
+	'main',
+	'short_term',
+	'long_term',
+	'business',
+	'other'
+]);
+
 export const transactionStatus = pgEnum('transaction_status', ['booked', 'rejected']);
 
 export const balanceSource = pgEnum('balance_source', [
@@ -54,6 +67,9 @@ export const accounts = pgTable('accounts', {
 	type: accountType('type').notNull().default('checking'),
 	currency: char('currency', { length: 3 }).notNull().default('EUR'),
 	isOwn: boolean('is_own').notNull().default(true),
+	role: accountRole('role').notNull().default('other'),
+	/** How much should go into this account each month (savings roles). */
+	monthlyTargetCents: bigint('monthly_target_cents', { mode: 'number' }),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -252,6 +268,9 @@ export const transfers = pgTable(
 		inTransactionId: bigint('in_transaction_id', { mode: 'number' })
 			.unique()
 			.references(() => transactions.id, { onDelete: 'cascade' }),
+		/** Accounts on both sides, also when only one side was imported. */
+		outAccountId: integer('out_account_id').references(() => accounts.id, { onDelete: 'cascade' }),
+		inAccountId: integer('in_account_id').references(() => accounts.id, { onDelete: 'cascade' }),
 		status: transferStatus('status').notNull(),
 		/** Confirmed by the user: kept when detection runs again. */
 		manual: boolean('manual').notNull().default(false),
@@ -322,6 +341,8 @@ export const recurringSeries = pgTable(
 		lastDate: date('last_date').notNull(),
 		nextDate: date('next_date').notNull(),
 		status: recurringStatus('status').notNull(),
+		/** A fixed amount moved between own accounts (not income or spending). */
+		isTransfer: boolean('is_transfer').notNull().default(false),
 		categoryId: integer('category_id').references(() => categories.id, { onDelete: 'set null' })
 	},
 	(t) => [index('recurring_series_account_idx').on(t.accountId)]

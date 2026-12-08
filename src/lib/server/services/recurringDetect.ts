@@ -14,6 +14,8 @@ export interface RecurringInput {
 	counterpartyName: string | null;
 	transactionType: string | null;
 	categoryId: number | null;
+	/** Money moved between own accounts; detected separately from payments and income. */
+	isTransfer?: boolean;
 }
 
 export interface DetectedSeries {
@@ -33,6 +35,7 @@ export interface DetectedSeries {
 	lastDate: string;
 	nextDate: string;
 	status: RecurringStatus;
+	isTransfer: boolean;
 	categoryId: number | null;
 	transactionIds: number[];
 }
@@ -158,7 +161,7 @@ export function detectRecurring(
 		const g = groupKeyOf(t);
 		if (!g) continue;
 		const dir = t.amountCents < 0 ? 'out' : 'in';
-		const key = `${t.accountId}|${dir}|${g.key}`;
+		const key = `${t.accountId}|${dir}${t.isTransfer ? '|transfer' : ''}|${g.key}`;
 		const entry = groups.get(key) ?? { txs: [], exact: g.exactAmount };
 		entry.txs.push(t);
 		groups.set(key, entry);
@@ -234,6 +237,7 @@ export function detectRecurring(
 				lastDate: last.bookingDate,
 				nextDate,
 				status,
+				isTransfer: !!last.isTransfer,
 				categoryId,
 				transactionIds: rows.map((r) => r.id)
 			});

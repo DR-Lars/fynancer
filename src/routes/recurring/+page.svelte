@@ -7,17 +7,20 @@
 	type Series = (typeof data.series)[number];
 
 	const order = { active: 0, late: 1, ended: 2 } as const;
+	const byStatus = (a: Series, b: Series) =>
+		order[a.status] - order[b.status] || a.nextDate.localeCompare(b.nextDate);
 	const sorted = (dir: 'in' | 'out') =>
-		data.series
-			.filter((s) => s.direction === dir)
-			.sort((a, b) => order[a.status] - order[b.status] || a.nextDate.localeCompare(b.nextDate));
+		data.series.filter((s) => !s.isTransfer && s.direction === dir).sort(byStatus);
 	const payments = $derived(sorted('out'));
 	const income = $derived(sorted('in'));
-	const activeOut = $derived(payments.filter((s) => s.status !== 'ended'));
+	// Fixed amounts moved between your own accounts. When both accounts are imported, a
+	// transfer shows up on both (out of one, into the other).
+	const transfers = $derived(data.series.filter((s) => s.isTransfer).sort(byStatus));
+	// Tiles: personal only (business accounts are looked at on their own).
+	const personal = (s: Series) => s.accountRole !== 'business' && s.status !== 'ended';
+	const activeOut = $derived(payments.filter(personal));
 	const yearlyOut = $derived(activeOut.reduce((s, x) => s + x.yearlyCents, 0));
-	const yearlyIn = $derived(
-		income.filter((s) => s.status !== 'ended').reduce((s, x) => s + x.yearlyCents, 0)
-	);
+	const yearlyIn = $derived(income.filter(personal).reduce((s, x) => s + x.yearlyCents, 0));
 	const increases = $derived(
 		activeOut.filter(
 			(s) => s.previousAmountCents !== null && s.lastAmountCents < s.previousAmountCents
@@ -59,7 +62,7 @@
 
 <div class="mb-6 grid gap-4 sm:grid-cols-3">
 	<div class="rounded-xl border border-slate-200 bg-white p-4">
-		<p class="text-xs text-slate-500">Recurring costs</p>
+		<p class="text-xs text-slate-500">Recurring costs (personal)</p>
 		<p class="mt-1 text-xl font-semibold tabular-nums">
 			{formatCents(-Math.round(yearlyOut / 12))}
 			<span class="text-sm font-normal text-slate-500">/ month</span>
@@ -120,7 +123,9 @@
 								</ul>
 							</details>
 							<span class="text-xs text-slate-400"
-								>{s.accountName} · since {formatDate(s.firstDate)} · {s.occurrences}×</span
+								>{s.accountName}{s.accountRole === 'business' ? ' (business)' : ''} · since {formatDate(
+									s.firstDate
+								)} · {s.occurrences}×</span
 							>
 						</td>
 						<td class="py-2">{every[s.interval]}</td>
@@ -166,3 +171,4 @@
 
 {@render list(payments, 'Payments')}
 {@render list(income, 'Income')}
+{@render list(transfers, 'Fixed transfers between your accounts')}

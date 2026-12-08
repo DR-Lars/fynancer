@@ -24,6 +24,9 @@ import {
 } from '../src/lib/server/services/balances';
 import { listRecurring } from '../src/lib/server/services/recurring';
 import { forecast } from '../src/lib/server/services/forecast';
+import { updateAccount } from '../src/lib/server/services/accounts';
+import { accountEnvelopes, putAsideByRole } from '../src/lib/server/services/savings';
+import { monthlyTotals } from '../src/lib/server/services/dashboard';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -224,7 +227,9 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		const nl = series.find((x) => x.counterpartyIban === 'NL94DEUT7023221035');
 		expect(nl).toMatchObject({ interval: 'monthly', status: 'active', categoryName: 'Streaming' });
 		// The monthly +500 from the own savings account is a transfer, not income.
-		expect(series.some((x) => x.counterpartyIban === 'BE86123456789123')).toBe(false);
+		const own = series.filter((x) => x.counterpartyIban === 'BE86123456789123');
+		expect(own.length).toBeGreaterThan(0);
+		expect(own.every((x) => x.isTransfer)).toBe(true);
 	});
 
 	it('imports a Keytrade portfolio once', async () => {
@@ -280,5 +285,66 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		const pos = await currentPositions(db);
 		expect(pos).toHaveLength(4);
 		expect(pos.reduce((a, p) => a + p.marketValueCents, 0)).toBe(1347947);
+	});
+
+	it('uses account roles: envelopes, put aside, business left out', async () => {
+		const accs = await listAccounts(db);
+		const kbc = accs.find((a) => a.iban === 'BE12345678912345')!;
+		const savings = accs.find((a) => a.name === 'Savings')!;
+		const hello = accs.find((a) => a.name === 'Hello')!;
+		const before = await monthlyTotals(db, '2024-01-01', '2026-12-31');
+		const helloIncome = (await listTransactions(db, { accountId: hello.id, pageSize: 1 }))
+			.incomeCents;
+
+		await updateAccount(db, kbc.id, {
+			name: kbc.name,
+			type: 'checking',
+			isOwn: true,
+			role: 'short_term',
+			monthlyTargetCents: 50000
+		});
+		await updateAccount(db, savings.id, {
+			name: 'Savings',
+			type: 'savings',
+			isOwn: true,
+			role: 'main'
+		});
+		await updateAccount(db, hello.id, {
+			name: 'Hello',
+			type: 'checking',
+			isOwn: true,
+			role: 'business'
+		});
+		await refreshDerived(db);
+
+		// Business income no longer counts as personal income.
+		const after = await monthlyTotals(db, '2024-01-01', '2026-12-31');
+		const sum = (m: typeof before) => m.reduce((s, x) => s + x.incomeCents, 0);
+		const helloInRange = (
+			await listTransactions(db, {
+				accountId: hello.id,
+				from: '2024-01-01',
+				to: '2026-12-31',
+				pageSize: 1
+			})
+		).incomeCents;
+		expect(sum(before) - sum(after)).toBe(helloInRange);
+		// …but filtering on the account still shows its own totals.
+		expect((await listTransactions(db, { accountId: hello.id, pageSize: 1 })).incomeCents).toBe(
+			helloIncome
+		);
+
+		// KBC envelope: November 2026 has +500 in from the savings account on 30/11,
+		// and -343,51 out to it on 27/11.
+		const env = await accountEnvelopes(db, '2026-11', 3);
+		const k = env.find((e) => e.id === kbc.id)!;
+		const nov = k.months.find((m) => m.month === '2026-11')!;
+		expect(nov.inFromOwn).toBe(50000 + 27282 + 13474);
+		expect(nov.putAside).toBe(nov.inFromOwn + nov.outToOwn);
+		expect(k.targetCents).toBe(50000);
+		expect(env.at(-1)!.role).toBe('business');
+
+		const put = await putAsideByRole(db, '2026-11-01', '2026-11-30');
+		expect(put.shortTerm).toBe(nov.putAside);
 	});
 });

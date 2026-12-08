@@ -31,7 +31,7 @@
 		<p class="text-sm text-slate-500">
 			{formatDate(data.range.from)} – {formatDate(data.range.to)} · data up to {formatDate(
 				data.range.last
-			)} · transfers between your own accounts excluded
+			)} · transfers between your own accounts and business accounts excluded
 		</p>
 	</div>
 	<nav class="flex gap-1 rounded-lg bg-white p-1 text-sm shadow-sm">
@@ -60,11 +60,25 @@
 		<p class="text-xs text-slate-500">Net</p>
 		<p class="mt-1 text-xl font-semibold tabular-nums">{formatCents(data.totals.netCents)}</p>
 	</div>
-	<div class="rounded-xl border border-slate-200 bg-white p-4">
-		<p class="text-xs text-slate-500">Savings rate</p>
-		<p class="mt-1 text-xl font-semibold tabular-nums">{pct(data.totals.savingsRate)}</p>
-		<p class="text-xs text-slate-400">(income − spending) / income</p>
-	</div>
+	<a
+		href="/envelopes"
+		class="rounded-xl border border-slate-200 bg-white p-4 hover:border-slate-300"
+	>
+		<p class="text-xs text-slate-500">Put aside</p>
+		{#if data.hasRoles}
+			<p class="mt-1 text-xl font-semibold tabular-nums">
+				{formatCents(data.totals.putAsideShortCents + data.totals.putAsideLongCents)}
+			</p>
+			<p class="text-xs text-slate-400">
+				short {formatCents(data.totals.putAsideShortCents)} · long {formatCents(
+					data.totals.putAsideLongCents
+				)} · {pct(data.totals.putAsideRate)} of income
+			</p>
+		{:else}
+			<p class="mt-1 text-sm text-slate-500">Set account roles →</p>
+		{/if}
+		<p class="text-xs text-slate-400">savings rate {pct(data.totals.savingsRate)}</p>
+	</a>
 	<a
 		href="/transactions?category=none"
 		class="rounded-xl border border-slate-200 bg-white p-4 hover:border-slate-300"

@@ -29,6 +29,17 @@ export interface TransactionFilter {
  */
 export const TX_ID = sql.raw('"transactions"."id"');
 
+/** The transaction is on a personal account (not a business one, see account roles). */
+export const onPersonalAccount = sql`not exists (
+	select 1 from accounts a where a.id = "transactions"."account_id" and a.role = 'business'
+)`;
+
+/** The transaction has a transfer-kind category (money between own accounts). */
+export const isTransferSql = sql`exists (
+	select 1 from transaction_categories tc join categories c on c.id = tc.category_id
+	where tc.transaction_id = "transactions"."id" and c.kind = 'transfer'
+)`;
+
 /** A booked transaction that is not a transfer between own accounts counts in totals. */
 export const countsInTotals = sql`(
 	${transactions.status} = 'booked'
@@ -37,6 +48,9 @@ export const countsInTotals = sql`(
 		where tc.transaction_id = ${TX_ID} and c.kind = 'transfer'
 	)
 )`;
+
+/** Counts in personal totals: as above, and not on a business account. */
+export const countsPersonal = sql`(${countsInTotals} and ${onPersonalAccount})`;
 
 function conditions(f: TransactionFilter): SQL | undefined {
 	const parts: (SQL | undefined)[] = [];
@@ -117,16 +131,18 @@ export async function listTransactions(db: Db, f: TransactionFilter) {
 		.limit(pageSize)
 		.offset((page - 1) * pageSize);
 
-	// Totals skip refused payments and transfers between own accounts.
+	// Totals skip refused payments and transfers between own accounts. Without an account
+	// filter they also skip business accounts (those are looked at on their own).
+	const counts = f.accountId ? countsInTotals : countsPersonal;
 	const [totals] = await db
 		.select({
 			count: sql<number>`count(*)::int`,
 			incomeCents:
-				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} > 0 and ${countsInTotals}), 0)::bigint`.mapWith(
+				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} > 0 and ${counts}), 0)::bigint`.mapWith(
 					Number
 				),
 			expenseCents:
-				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} < 0 and ${countsInTotals}), 0)::bigint`.mapWith(
+				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} < 0 and ${counts}), 0)::bigint`.mapWith(
 					Number
 				),
 			uncategorised: sql<number>`count(*) filter (where ${transactions.status} = 'booked' and not exists (select 1 from ${transactionCategories} tc where tc.transaction_id = ${TX_ID}))::int`

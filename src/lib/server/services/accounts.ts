@@ -36,6 +36,8 @@ export async function listAccounts(db: Db) {
 			type: accounts.type,
 			currency: accounts.currency,
 			isOwn: accounts.isOwn,
+			role: accounts.role,
+			monthlyTargetCents: accounts.monthlyTargetCents,
 			balanceCents: latestBalance.balanceCents,
 			balanceDate: latestBalance.date,
 			transactionCount: sql<number>`coalesce(${stats.count}, 0)`,
@@ -65,10 +67,21 @@ async function assertIbanFree(db: Db, iban: string | null, exceptId?: number) {
 		throw new AccountError(`${iban} already belongs to "${other.name}".`);
 }
 
+export type AccountRole = (typeof accounts.$inferSelect)['role'];
+export const ACCOUNT_ROLES: AccountRole[] = [
+	'main',
+	'short_term',
+	'long_term',
+	'business',
+	'other'
+];
+
 export interface AccountPatch {
 	name: string;
 	type: AccountType;
 	isOwn: boolean;
+	role?: AccountRole;
+	monthlyTargetCents?: number | null;
 	/** Only editable for accounts whose exports don't contain it (e.g. Keytrade). */
 	iban?: string | null;
 }
@@ -79,6 +92,8 @@ export async function updateAccount(db: Db, id: number, patch: AccountPatch) {
 		type: patch.type,
 		isOwn: patch.isOwn
 	};
+	if (patch.role) values.role = patch.role;
+	if (patch.monthlyTargetCents !== undefined) values.monthlyTargetCents = patch.monthlyTargetCents;
 	if (patch.iban !== undefined) {
 		values.iban = normaliseIban(patch.iban);
 		await assertIbanFree(db, values.iban, id);
@@ -92,13 +107,19 @@ export async function updateAccount(db: Db, id: number, patch: AccountPatch) {
  */
 export async function createAccount(
 	db: Db,
-	input: { bank: string; name: string; iban: string | null; type: AccountType }
+	input: { bank: string; name: string; iban: string | null; type: AccountType; role?: AccountRole }
 ): Promise<number> {
 	const iban = normaliseIban(input.iban);
 	await assertIbanFree(db, iban);
 	const [row] = await db
 		.insert(accounts)
-		.values({ bank: input.bank, name: input.name, iban, type: input.type })
+		.values({
+			bank: input.bank,
+			name: input.name,
+			iban,
+			type: input.type,
+			role: input.role ?? 'other'
+		})
 		.returning({ id: accounts.id });
 	return row.id;
 }

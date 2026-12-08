@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { countsInTotals, TX_ID } from './transactions';
+import { countsPersonal, TX_ID } from './transactions';
 import { categories, transactionCategories, transactions } from '../db/schema';
 
 export interface MonthTotals {
@@ -16,7 +16,7 @@ export async function monthlyTotals(db: Db, from: string, to: string): Promise<M
 			coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} > 0), 0) as income,
 			coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} < 0), 0) as expense
 		from ${transactions}
-		where ${countsInTotals} and ${transactions.bookingDate} between ${from} and ${to}
+		where ${countsPersonal} and ${transactions.bookingDate} between ${from} and ${to}
 		group by 1 order by 1
 	`);
 	const byMonth = new Map(rows.map((r) => [r.month, r]));
@@ -58,7 +58,7 @@ export async function spendingByCategory(
 		left join ${transactionCategories} tc on tc.transaction_id = ${TX_ID}
 		left join ${categories} c on c.id = tc.category_id
 		left join ${categories} p on p.id = c.parent_id
-		where ${countsInTotals}
+		where ${countsPersonal}
 			and ${transactions.amountCents} < 0
 			and ${transactions.bookingDate} between ${from} and ${to}
 		group by 1, 2

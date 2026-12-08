@@ -8,6 +8,7 @@ import {
 import { listTransactions } from '$lib/server/services/transactions';
 import { currentBalances } from '$lib/server/services/balances';
 import { forecast } from '$lib/server/services/forecast';
+import { putAsideByRole } from '$lib/server/services/savings';
 import type { PageServerLoad } from './$types';
 
 const PERIODS = { '3m': 3, '6m': 6, '12m': 12, '24m': 24 } as const;
@@ -48,6 +49,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		currentBalances(db()),
 		forecast(db(), 1)
 	]);
+	const putAside = await putAsideByRole(db(), from, to);
 
 	const income = monthly.reduce((s, m) => s + m.incomeCents, 0);
 	const spending = monthly.reduce((s, m) => s + m.expenseCents, 0);
@@ -59,7 +61,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		monthly,
 		byCategory,
 		accounts: accounts
-			.filter((a) => a.isOwn)
+			.filter((a) => a.isOwn && a.role !== 'business')
 			.map((a) => ({
 				...a,
 				balanceCents: current.get(a.id)?.cents ?? null,
@@ -77,8 +79,12 @@ export const load: PageServerLoad = async ({ url }) => {
 			spendingCents: spending,
 			netCents: income + spending,
 			savingsRate: income > 0 ? (income + spending) / income : null,
-			avgSpendingCents: Math.round(spending / months)
+			avgSpendingCents: Math.round(spending / months),
+			putAsideShortCents: putAside.shortTerm,
+			putAsideLongCents: putAside.longTerm,
+			putAsideRate: income > 0 ? (putAside.shortTerm + putAside.longTerm) / income : null
 		},
-		uncategorised: uncategorised.total
+		uncategorised: uncategorised.total,
+		hasRoles: accounts.some((a) => a.role !== 'other')
 	};
 };

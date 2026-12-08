@@ -63,7 +63,11 @@ export async function forecast(db: Db, months = 3) {
 		listRecurring(db),
 		listAccounts(db)
 	]);
-	const cash = accounts.filter((a) => a.isOwn && a.type !== 'investment' && balances.has(a.id));
+	// Personal cash accounts only; business accounts are looked at separately.
+	const personalCash = accounts.filter(
+		(a) => a.isOwn && a.type !== 'investment' && a.role !== 'business'
+	);
+	const cash = personalCash.filter((a) => balances.has(a.id));
 	if (!cash.length) return null;
 
 	const start = cash
@@ -77,7 +81,9 @@ export async function forecast(db: Db, months = 3) {
 	const relevant = series.filter((s) => cashIds.has(s.accountId));
 	const items = expandSeries(relevant, start, horizon).map((i) => ({
 		date: i.date,
-		label: relevant[i.index].label,
+		label: relevant[i.index].isTransfer
+			? `${relevant[i.index].label} (transfer)`
+			: relevant[i.index].label,
 		accountName: relevant[i.index].accountName,
 		amountCents: i.amountCents,
 		late: i.late
