@@ -5,11 +5,13 @@ import { applyRules } from './rules';
 import { detectTransfers } from './transfers';
 import { refreshRecurring } from './recurring';
 import { applySimilarity, clearSimilarity } from './learning';
+import { refreshAlerts } from './alerts';
 
 /**
  * Recomputes everything derived automatically: transfers first (they take precedence),
  * then rules for whatever is left, then what can be learned from your own corrections
- * (similarity), then recurring series (which use the categories).
+ * (similarity), then recurring series (which use the categories), and last the alerts
+ * (which use all of the above).
  * Manual choices are never touched.
  * Call after an import, after changing accounts, rules or transfers.
  */
@@ -19,7 +21,8 @@ export async function refreshDerived(db: Db) {
 	const categorised = await applyRules(db);
 	const learned = await applySimilarity(db);
 	const recurring = await refreshRecurring(db);
-	return { ...transfers, categorised, learned, recurring };
+	const alerts = await refreshAlerts(db);
+	return { ...transfers, categorised, learned, recurring, alerts };
 }
 
 /**

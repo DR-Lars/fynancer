@@ -79,7 +79,7 @@ export function addInterval(date: string, interval: Interval): string {
 	return toIso(target.getTime());
 }
 
-function normaliseName(name: string): string {
+export function normaliseName(name: string): string {
 	return name
 		.toLowerCase()
 		.replace(/\d+/g, '')

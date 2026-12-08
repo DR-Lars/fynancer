@@ -32,6 +32,15 @@ import { budgetMonth, setBudget } from '../src/lib/server/services/budgets';
 import { linkTransaction, unlinkTransaction } from '../src/lib/server/services/links';
 import { pensionYears } from '../src/lib/server/services/savings';
 import { getTransaction } from '../src/lib/server/services/transactions';
+import {
+	alertSettings,
+	listAlerts,
+	markAllSeen,
+	newAlertCount,
+	refreshAlerts,
+	saveAlertSettings,
+	setAlertStatus
+} from '../src/lib/server/services/alerts';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -448,5 +457,32 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		await expect(linkTransaction(db, { transactionId: t.id, accountId: kt.id })).rejects.toThrow(
 			/account the transaction is on/
 		);
+	});
+
+	it('raises alerts and keeps seen and dismissed across a refresh', async () => {
+		// The fixtures are older than 90 days before the newest data: look back further.
+		await saveAlertSettings(db, { ...(await alertSettings(db)), lookbackDays: 3650 });
+		const open = await listAlerts(db);
+		expect(open.length).toBeGreaterThan(0);
+		// Hello Bank's refused payments.
+		const refused = open.filter((a) => a.type === 'refused');
+		expect(refused.length).toBeGreaterThan(0);
+		expect(refused[0].severity).toBe('critical');
+		// The KBC sample's balance chain is complete.
+		expect(open.filter((a) => a.type === 'balance_break')).toEqual([]);
+
+		await setAlertStatus(db, [refused[0].id], 'dismissed');
+		await markAllSeen(db);
+		expect(await newAlertCount(db)).toBe(0);
+		await refreshAlerts(db);
+		expect(await newAlertCount(db)).toBe(0);
+		expect((await listAlerts(db, 'dismissed')).map((a) => a.key)).toEqual([refused[0].key]);
+		expect((await listAlerts(db)).some((a) => a.key === refused[0].key)).toBe(false);
+
+		// Back to the default: old alerts drop out.
+		await saveAlertSettings(db, { ...(await alertSettings(db)), lookbackDays: 1 });
+		expect(
+			(await listAlerts(db, 'all')).every((a) => a.type !== 'refused' || a.date >= '2026')
+		).toBe(true);
 	});
 });
