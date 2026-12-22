@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { budgets, categories } from '../db/schema';
-import { countsPersonal } from './transactions';
+import { countsPersonal, myAmount, myPart, offBankShares } from './transactions';
 
 export type BudgetScope = 'personal' | 'main';
 
@@ -35,16 +35,24 @@ async function spendingPerCategory(db: Db, from: string, to: string, scope: Budg
 		scope === 'main'
 			? sql`exists (select 1 from accounts a where a.id = "transactions"."account_id" and a.role = 'main')`
 			: sql`true`;
+	// Your own part only (3.3); costs someone else paid count in the personal scope.
 	const rows = await db.execute<{ category_id: number; spent: string }>(sql`
-		select tc.category_id, -sum(tc.amount_cents) as spent
-		from transactions
-		join transaction_categories tc on tc.transaction_id = "transactions"."id"
-		join categories c on c.id = tc.category_id
-		where ${countsPersonal} and ${scopeSql}
-			and c.kind = 'expense'
-			and "transactions"."amount_cents" < 0
-			and "transactions"."booking_date" between ${from} and ${to}
-		group by tc.category_id
+		select category_id, -sum(part) as spent from (
+			select tc.category_id, ${myPart(sql`tc.amount_cents`)} as part
+			from transactions
+			join transaction_categories tc on tc.transaction_id = "transactions"."id"
+			join categories c on c.id = tc.category_id
+			where ${countsPersonal} and ${scopeSql}
+				and c.kind = 'expense'
+				and ${myAmount} < 0
+				and "transactions"."booking_date" between ${from} and ${to}
+			union all
+			select o.category_id, o.amount
+			from ${offBankShares} o
+			join categories c on c.id = o.category_id
+			where ${scope === 'personal'} and c.kind = 'expense' and o.date between ${from} and ${to}
+		) x
+		group by category_id
 	`);
 	return new Map(rows.map((r) => [Number(r.category_id), Number(r.spent)]));
 }
@@ -98,12 +106,18 @@ export async function budgetMonth(db: Db, month: string, scope: BudgetScope = 'p
 
 	// Spending without a category isn't in any line.
 	const [uncat] = await db.execute<{ spent: string | null }>(sql`
-		select -sum("transactions"."amount_cents") as spent from transactions
-		where ${countsPersonal}
-			and ${scope === 'main' ? sql`exists (select 1 from accounts a where a.id = "transactions"."account_id" and a.role = 'main')` : sql`true`}
-			and "transactions"."amount_cents" < 0
-			and "transactions"."booking_date" between ${monthStart(month)} and ${monthEnd(month)}
-			and not exists (select 1 from transaction_categories tc where tc.transaction_id = "transactions"."id")
+		select -sum(part) as spent from (
+			select ${myAmount} as part from transactions
+			where ${countsPersonal}
+				and ${scope === 'main' ? sql`exists (select 1 from accounts a where a.id = "transactions"."account_id" and a.role = 'main')` : sql`true`}
+				and ${myAmount} < 0
+				and "transactions"."booking_date" between ${monthStart(month)} and ${monthEnd(month)}
+				and not exists (select 1 from transaction_categories tc where tc.transaction_id = "transactions"."id")
+			union all
+			select o.amount from ${offBankShares} o
+			where ${scope === 'personal'} and o.category_id is null
+				and o.date between ${monthStart(month)} and ${monthEnd(month)}
+		) x
 	`);
 
 	// A main category's budget, or the sum of its subcategory budgets when it has none itself.

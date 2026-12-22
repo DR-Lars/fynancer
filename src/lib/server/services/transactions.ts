@@ -56,6 +56,35 @@ export const countsInTotals = sql`(
 /** Counts in personal totals: as above, and not on a business account. */
 export const countsPersonal = sql`(${countsInTotals} and ${onPersonalAccount})`;
 
+/**
+ * Others' part of a transaction (3.3): what people owe you for it (or you owe them, for a
+ * refund that is partly theirs), minus a repayment it settles.
+ */
+export const othersPart = sql`(
+	coalesce((select sum(sc.amount_cents) from shared_costs sc where sc.transaction_id = ${TX_ID}), 0)
+	- coalesce((select sum(st.amount_cents) from settlements st where st.transaction_id = ${TX_ID}), 0)
+)`;
+
+/**
+ * Your own part of a transaction, used in all totals: a shared €100 dinner of which Tom
+ * owes €50 is −€50; Tom's €50 repayment is 0.
+ */
+export const myAmount = sql`(${transactions.amountCents} + ${othersPart})`;
+
+/** A category part (split) scaled to your own part of the transaction. */
+export const myPart = (partCents: SQL) =>
+	sql`round(${partCents}::numeric * ${myAmount} / nullif(${transactions.amountCents}, 0))`;
+
+/**
+ * Shared costs without a bank transaction (someone else paid, or cash): what you owe counts
+ * as your spending (negative), what they owe for your cash payment lowers it (positive).
+ * Columns: date, amount, category_id.
+ */
+export const offBankShares = sql`(
+	select sc.date, sc.amount_cents as amount, sc.category_id from shared_costs sc
+	where sc.transaction_id is null
+)`;
+
 function conditions(f: TransactionFilter): SQL | undefined {
 	const parts: (SQL | undefined)[] = [];
 	if (f.accountId) parts.push(eq(transactions.accountId, f.accountId));
@@ -139,6 +168,7 @@ export async function listTransactions(db: Db, f: TransactionFilter) {
 			status: transactions.status,
 			statusReason: transactions.statusReason,
 			balanceAfterCents: transactions.balanceAfterCents,
+			myAmountCents: sql<number>`${myAmount}`.mapWith(Number),
 			categories: categoryInfo,
 			taxTags: taxTagInfo
 		})
@@ -156,11 +186,11 @@ export async function listTransactions(db: Db, f: TransactionFilter) {
 		.select({
 			count: sql<number>`count(*)::int`,
 			incomeCents:
-				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} > 0 and ${counts}), 0)::bigint`.mapWith(
+				sql<number>`coalesce(sum(${myAmount}) filter (where ${myAmount} > 0 and ${counts}), 0)::bigint`.mapWith(
 					Number
 				),
 			expenseCents:
-				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} < 0 and ${counts}), 0)::bigint`.mapWith(
+				sql<number>`coalesce(sum(${myAmount}) filter (where ${myAmount} < 0 and ${counts}), 0)::bigint`.mapWith(
 					Number
 				),
 			uncategorised: sql<number>`count(*) filter (where ${transactions.status} = 'booked' and not exists (select 1 from ${transactionCategories} tc where tc.transaction_id = ${TX_ID}))::int`
@@ -201,6 +231,7 @@ export async function getTransaction(db: Db, id: number) {
 			status: transactions.status,
 			statusReason: transactions.statusReason,
 			balanceAfterCents: transactions.balanceAfterCents,
+			myAmountCents: sql<number>`${myAmount}`.mapWith(Number),
 			raw: transactionsRaw.data,
 			categories: categoryInfo
 		})

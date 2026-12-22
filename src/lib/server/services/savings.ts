@@ -2,7 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { accounts, transactions } from '../db/schema';
 import { balanceSeries } from './balances';
-import { isTransferSql } from './transactions';
+import { isTransferSql, myAmount } from './transactions';
 
 export type AccountRole = (typeof accounts.$inferSelect)['role'];
 
@@ -114,11 +114,11 @@ export async function accountEnvelopes(
 					Number
 				),
 			income:
-				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} > 0 and not ${isTransferSql}), 0)`.mapWith(
+				sql<number>`coalesce(sum(${myAmount}) filter (where ${myAmount} > 0 and not ${isTransferSql}), 0)`.mapWith(
 					Number
 				),
 			spent:
-				sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} < 0 and not ${isTransferSql}), 0)`.mapWith(
+				sql<number>`coalesce(sum(${myAmount}) filter (where ${myAmount} < 0 and not ${isTransferSql}), 0)`.mapWith(
 					Number
 				)
 		})

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { countsPersonal, TX_ID } from './transactions';
+import { countsPersonal, myAmount, myPart, offBankShares, TX_ID } from './transactions';
 import { categories, transactionCategories, transactions } from '../db/schema';
 
 export interface MonthTotals {
@@ -11,12 +11,22 @@ export interface MonthTotals {
 
 /** Income and spending per calendar month, without transfers and refused payments. */
 export async function monthlyTotals(db: Db, from: string, to: string): Promise<MonthTotals[]> {
+	// Your own part only (3.3): shared payments count for your part, repayments not at all,
+	// and your part of costs someone else paid counts as spending.
 	const rows = await db.execute<{ month: string; income: string; expense: string }>(sql`
-		select to_char(${transactions.bookingDate}, 'YYYY-MM') as month,
-			coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} > 0), 0) as income,
-			coalesce(sum(${transactions.amountCents}) filter (where ${transactions.amountCents} < 0), 0) as expense
-		from ${transactions}
-		where ${countsPersonal} and ${transactions.bookingDate} between ${from} and ${to}
+		select month, sum(income) as income, sum(expense) as expense from (
+			select to_char(${transactions.bookingDate}, 'YYYY-MM') as month,
+				coalesce(sum(${myAmount}) filter (where ${myAmount} > 0), 0) as income,
+				coalesce(sum(${myAmount}) filter (where ${myAmount} < 0), 0) as expense
+			from ${transactions}
+			where ${countsPersonal} and ${transactions.bookingDate} between ${from} and ${to}
+			group by 1
+			union all
+			select to_char(o.date, 'YYYY-MM'), 0, sum(o.amount)
+			from ${offBankShares} o
+			where o.date between ${from} and ${to}
+			group by 1
+		) x
 		group by 1 order by 1
 	`);
 	const byMonth = new Map(rows.map((r) => [r.month, r]));
@@ -51,18 +61,26 @@ export async function spendingByCategory(
 	to: string
 ): Promise<CategorySpend[]> {
 	const rows = await db.execute<{ id: number | null; name: string; spent: string }>(sql`
-		select coalesce(p.id, c.id) as id,
-			coalesce(p.name, c.name, 'Uncategorised') as name,
-			-sum(coalesce(tc.amount_cents, ${transactions.amountCents})) as spent
-		from ${transactions}
-		left join ${transactionCategories} tc on tc.transaction_id = ${TX_ID}
-		left join ${categories} c on c.id = tc.category_id
-		left join ${categories} p on p.id = c.parent_id
-		where ${countsPersonal}
-			and ${transactions.amountCents} < 0
-			and ${transactions.bookingDate} between ${from} and ${to}
+		select id, name, -sum(part) as spent from (
+			select coalesce(p.id, c.id) as id,
+				coalesce(p.name, c.name, 'Uncategorised') as name,
+				coalesce(${myPart(sql`tc.amount_cents`)}, ${myAmount}) as part
+			from ${transactions}
+			left join ${transactionCategories} tc on tc.transaction_id = ${TX_ID}
+			left join ${categories} c on c.id = tc.category_id
+			left join ${categories} p on p.id = c.parent_id
+			where ${countsPersonal}
+				and ${myAmount} < 0
+				and ${transactions.bookingDate} between ${from} and ${to}
+			union all
+			select coalesce(p.id, c.id), coalesce(p.name, c.name, 'Uncategorised'), o.amount
+			from ${offBankShares} o
+			left join ${categories} c on c.id = o.category_id
+			left join ${categories} p on p.id = c.parent_id
+			where o.date between ${from} and ${to}
+		) x
 		group by 1, 2
-		having sum(coalesce(tc.amount_cents, ${transactions.amountCents})) < 0
+		having sum(part) < 0
 		order by 3 desc
 	`);
 	return rows.map((r) => ({ categoryId: r.id, name: r.name, cents: Number(r.spent) }));

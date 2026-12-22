@@ -29,6 +29,7 @@ export interface LedgerEntry {
 	description: string | null;
 	totalCents?: number | null;
 	percent?: number | null;
+	categoryName?: string | null;
 }
 
 /** Oldest first, with the balance after each entry: positive = they owe you. */

@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { accounts, people, settlements, sharedCosts, transactions } from '../db/schema';
+import { accounts, categories, people, settlements, sharedCosts, transactions } from '../db/schema';
 import {
 	balanceOf,
 	ledger,
@@ -121,6 +121,7 @@ export async function addSharedCost(
 		description: string | null;
 		totalCents: number | null;
 		amountCents: number;
+		categoryId?: number | null;
 	}
 ): Promise<void> {
 	if (!input.amountCents) throw new SharedError('Enter an amount.');
@@ -211,9 +212,11 @@ export async function personLedger(db: Db, personId: number) {
 			transactionId: sharedCosts.transactionId,
 			description: sharedCosts.description,
 			totalCents: sharedCosts.totalCents,
-			percent: sharedCosts.percent
+			percent: sharedCosts.percent,
+			categoryName: categories.name
 		})
 		.from(sharedCosts)
+		.leftJoin(categories, eq(categories.id, sharedCosts.categoryId))
 		.where(eq(sharedCosts.personId, personId));
 	const paid = await db
 		.select({

@@ -59,8 +59,11 @@ import {
 	recordSettlement,
 	savePerson,
 	shareTransaction,
-	sharingFor
+	sharingFor,
+	removeSharedCost,
+	removeSettlement
 } from '../src/lib/server/services/shared';
+import { spendingByCategory } from '../src/lib/server/services/dashboard';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -600,5 +603,92 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		expect(l!.ledger.map((e) => e.kind).sort()).toEqual(['cost', 'cost', 'settlement']);
 		expect((await sharingFor(db, inc.id)).settlement).toMatchObject({ personId: tom });
 		expect((await listPeople(db)).find((p) => p.id === tom)!.balanceCents).toBe(l!.balanceCents);
+	});
+
+	it('counts only your own part in the totals', async () => {
+		const cats = await listCategories(db);
+		// A categorised personal payment without shares yet.
+		const pay = (await listTransactions(db, { direction: 'out', pageSize: 500 })).rows.find(
+			(t) =>
+				t.categories.length === 1 &&
+				t.categories[0].kind === 'expense' &&
+				t.myAmountCents === t.amountCents &&
+				t.amountCents <= -2000
+		)!;
+		const month = pay.bookingDate.slice(0, 7);
+		const from = `${month}-01`;
+		const to = `${month}-31`;
+		const catId = pay.categories[0].id;
+		const mainOf = (id: number) => {
+			const c = cats.find((x) => x.id === id)!;
+			return c.parentId ?? c.id;
+		};
+		const snapshot = async () => {
+			const [m] = await monthlyTotals(db, from, to);
+			const byCat = await spendingByCategory(db, from, to);
+			const b = await budgetMonth(db, month);
+			const list = await listTransactions(db, { from, to, pageSize: 1 });
+			return {
+				expense: m.expenseCents,
+				income: m.incomeCents,
+				cat: byCat.find((c) => c.categoryId === mainOf(catId))?.cents ?? 0,
+				budget: b.totalSpentCents,
+				listOut: list.expenseCents
+			};
+		};
+		const before = await snapshot();
+		const sara = await savePerson(db, null, { name: 'Sara' });
+
+		// Half of the payment is Sara's: spending drops by that half everywhere.
+		await shareTransaction(db, pay.id, sara, { percent: 50 });
+		const half = Math.round(Math.abs(pay.amountCents) / 2);
+		const shared = await snapshot();
+		expect(shared.expense - before.expense).toBe(half);
+		expect(shared.listOut - before.listOut).toBe(half);
+		expect(before.cat - shared.cat).toBe(half);
+		expect(before.budget - shared.budget).toBe(half);
+		const row = (
+			await listTransactions(db, {
+				search: '',
+				from: pay.bookingDate,
+				to: pay.bookingDate,
+				pageSize: 500
+			})
+		).rows.find((t) => t.id === pay.id)!;
+		expect(row.myAmountCents).toBe(pay.amountCents + half);
+
+		// Her repayment isn't income.
+		const inc = (
+			await listTransactions(db, { direction: 'in', from, to, pageSize: 500 })
+		).rows.find(
+			(t) => t.myAmountCents === t.amountCents && t.categories.every((c) => c.kind !== 'transfer')
+		);
+		if (inc) {
+			await recordSettlement(db, { personId: sara, transactionId: inc.id });
+			const repaid = await snapshot();
+			expect(shared.income - repaid.income).toBe(inc.amountCents);
+			const st = (await sharingFor(db, inc.id)).settlement!;
+			await removeSettlement(db, st.id);
+		}
+
+		// She paid a €30 concert, your part €15 in the same category: counts as spending.
+		await addSharedCost(db, {
+			personId: sara,
+			date: pay.bookingDate,
+			description: 'Concert',
+			totalCents: 3000,
+			amountCents: -1500,
+			categoryId: catId
+		});
+		const offBank = await snapshot();
+		expect(offBank.expense - shared.expense).toBe(-1500);
+		expect(offBank.cat - shared.cat).toBe(1500);
+		expect(offBank.budget - shared.budget).toBe(1500);
+		expect(offBank.listOut).toBe(shared.listOut); // not a bank transaction
+
+		// Undo: back to where we started.
+		for (const e of (await personLedger(db, sara))!.ledger)
+			if (e.kind === 'cost') await removeSharedCost(db, e.id);
+		expect(await snapshot()).toEqual(before);
 	});
 });

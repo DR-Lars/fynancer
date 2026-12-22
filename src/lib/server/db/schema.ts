@@ -575,6 +575,8 @@ export const sharedCosts = pgTable(
 		/** Their share as a percentage of the total, when entered that way. */
 		percent: integer('percent'),
 		amountCents: bigint('amount_cents', { mode: 'number' }).notNull(),
+		/** For costs without a bank transaction: the category your part counts in. */
+		categoryId: integer('category_id').references(() => categories.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(t) => [uniqueIndex('shared_costs_tx_person_uq').on(t.transactionId, t.personId)]
