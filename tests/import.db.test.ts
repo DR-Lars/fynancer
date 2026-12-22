@@ -52,6 +52,15 @@ import {
 	taxYear,
 	taxYears
 } from '../src/lib/server/services/taxTags';
+import {
+	addSharedCost,
+	listPeople,
+	personLedger,
+	recordSettlement,
+	savePerson,
+	shareTransaction,
+	sharingFor
+} from '../src/lib/server/services/shared';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -553,5 +562,43 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 			inYear.reduce((s, t) => s + (t.id === first.id ? 500 : -t.amountCents), 0)
 		);
 		expect(g.reductionCents).toBe(Math.round((g.eligibleCents * 30) / 100));
+	});
+
+	it('keeps track of shared costs and repayments', async () => {
+		const out = (await listTransactions(db, { direction: 'out', pageSize: 5 })).rows[0];
+		const inc = (await listTransactions(db, { direction: 'in', pageSize: 500 })).rows.find(
+			(t) => t.counterpartyIban && t.amountCents <= Math.round(Math.abs(out.amountCents) / 2)
+		)!;
+		const tom = await savePerson(db, null, { name: 'Tom', iban: inc.counterpartyIban });
+
+		await shareTransaction(db, out.id, tom, { percent: 50 });
+		await shareTransaction(db, out.id, tom, { percent: 50 }); // again: updates, no duplicate
+		const half = Math.round(Math.abs(out.amountCents) / 2);
+		expect((await sharingFor(db, out.id)).shares).toMatchObject([
+			{ personId: tom, amountCents: half }
+		]);
+		await expect(shareTransaction(db, out.id, tom, { percent: 0 })).rejects.toThrow(/percentage/);
+
+		// Tom paid a concert: you owe him 20.
+		await addSharedCost(db, {
+			personId: tom,
+			date: out.bookingDate,
+			description: 'Concert',
+			totalCents: 4000,
+			amountCents: -2000
+		});
+		let l = await personLedger(db, tom);
+		expect(l!.balanceCents).toBe(half - 2000);
+
+		// His transfer is suggested (if it is after the first shared cost) and settles part of it.
+		await recordSettlement(db, { personId: tom, transactionId: inc.id });
+		await expect(recordSettlement(db, { personId: tom, transactionId: inc.id })).rejects.toThrow(
+			/already/
+		);
+		l = await personLedger(db, tom);
+		expect(l!.balanceCents).toBe(half - 2000 - inc.amountCents);
+		expect(l!.ledger.map((e) => e.kind).sort()).toEqual(['cost', 'cost', 'settlement']);
+		expect((await sharingFor(db, inc.id)).settlement).toMatchObject({ personId: tom });
+		expect((await listPeople(db)).find((p) => p.id === tom)!.balanceCents).toBe(l!.balanceCents);
 	});
 });
