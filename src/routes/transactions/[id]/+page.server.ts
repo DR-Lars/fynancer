@@ -28,6 +28,15 @@ import {
 	SharedError,
 	sharingFor
 } from '$lib/server/services/shared';
+import {
+	deleteDocument,
+	DocumentError,
+	documentsFor,
+	listDocuments,
+	updateDocument,
+	uploadDocument
+} from '$lib/server/services/documents';
+import { readFiles } from '$lib/server/documentForm';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -41,7 +50,12 @@ export const load: PageServerLoad = async ({ params }) => {
 		listTaxTags(db()),
 		taxTagsFor(db(), t.id)
 	]);
-	const [people, sharing] = await Promise.all([listPeople(db()), sharingFor(db(), t.id)]);
+	const [people, sharing, documents, waiting] = await Promise.all([
+		listPeople(db()),
+		sharingFor(db(), t.id),
+		documentsFor(db(), t.id),
+		listDocuments(db(), 'unlinked')
+	]);
 	const own = accounts.find((a) => a.id === t.accountId);
 	const isBusiness = own?.role === 'business';
 	return {
@@ -53,6 +67,13 @@ export const load: PageServerLoad = async ({ params }) => {
 		tagged,
 		people: people.map((p) => ({ id: p.id, name: p.name, iban: p.iban })),
 		sharing,
+		documents,
+		waitingDocuments: waiting.map((d) => ({
+			id: d.id,
+			filename: d.filename,
+			amountCents: d.amountCents,
+			docDate: d.docDate
+		})),
 		// Accounts this transaction can be coupled to (same personal/business scope).
 		linkTargets: accounts
 			.filter((a) => a.isOwn && a.id !== t.accountId && (a.role === 'business') === isBusiness)
@@ -74,6 +95,38 @@ async function personFrom(form: FormData): Promise<number> {
 }
 
 export const actions: Actions = {
+	attach: async ({ request, params }) => {
+		const form = await request.formData();
+		const t = await getTransaction(db(), Number(params.id));
+		if (!t) error(404, 'Transaction not found');
+		const files = readFiles(form);
+		if (!files.length) return fail(400, { docError: 'Choose a file.' });
+		const kind = form.get('kind') === 'invoice' ? 'invoice' : 'receipt';
+		try {
+			for (const f of files) {
+				await uploadDocument(
+					db(),
+					{ filename: f.name, bytes: new Uint8Array(await f.arrayBuffer()) },
+					{ kind, transactionId: t.id, amountCents: -t.amountCents, docDate: t.bookingDate }
+				);
+			}
+		} catch (e) {
+			if (e instanceof DocumentError) return fail(400, { docError: e.message });
+			throw e;
+		}
+	},
+	linkDocument: async ({ request, params }) => {
+		const id = Number((await request.formData()).get('documentId'));
+		if (id) await updateDocument(db(), id, { transactionId: Number(params.id) });
+	},
+	unlinkDocument: async ({ request }) => {
+		await updateDocument(db(), Number((await request.formData()).get('id')), {
+			transactionId: null
+		});
+	},
+	deleteDocument: async ({ request }) => {
+		await deleteDocument(db(), Number((await request.formData()).get('id')));
+	},
 	share: async ({ request, params }) => {
 		const form = await request.formData();
 		try {

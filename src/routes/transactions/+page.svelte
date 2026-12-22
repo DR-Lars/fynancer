@@ -207,6 +207,11 @@
 							{t.counterpartyName ?? formatIban(t.counterpartyIban) ?? ''}
 							{#if t.transactionType}<span class="text-slate-400">{t.transactionType}</span>{/if}
 						</a>
+						{#if t.documents}<span
+								class="ml-1 text-xs text-slate-500"
+								title="{t.documents} {t.documents === 1 ? 'document' : 'documents'}"
+								>📎{t.documents > 1 ? t.documents : ''}</span
+							>{/if}
 						{#if t.description}<span class="line-clamp-2 text-xs text-slate-500"
 								>{t.description}</span
 							>{/if}

@@ -196,6 +196,71 @@
 	{/if}
 </div>
 
+<section class="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-sm">
+	<h2 class="font-semibold">Certificates (attesten) for {data.year}</h2>
+	<p class="mb-3 text-xs text-slate-500">
+		Keep the certificates of the institutions, the childcare and your pension savings fund (281.60)
+		here, next to what you tagged. Receipts and invoices of single payments go on the transaction or
+		the <a href="/documents" class="underline">documents</a> page.
+	</p>
+	{#if data.certificates.length}
+		<ul class="mb-3 divide-y divide-slate-100">
+			{#each data.certificates as c (c.id)}
+				<li class="flex items-center justify-between gap-3 py-1.5">
+					<span>
+						<a href="/documents/{c.id}/file" target="_blank" rel="noopener" class="hover:underline"
+							>{c.filename}</a
+						>
+						<span class="text-xs text-slate-400">
+							· {data.tags.find((t) => t.id === c.taxTagId)?.name ??
+								'Other / pension savings'}{c.note ? ` · ${c.note}` : ''}
+						</span>
+					</span>
+					<form
+						method="POST"
+						action="?/deleteCertificate"
+						use:enhance
+						onsubmit={(e) => {
+							if (!confirm(`Delete ${c.filename}?`)) e.preventDefault();
+						}}
+					>
+						<input type="hidden" name="id" value={c.id} />
+						<button class="text-xs text-red-600 hover:underline">Delete</button>
+					</form>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+	<form
+		method="POST"
+		action="?/uploadCertificate"
+		enctype="multipart/form-data"
+		use:enhance
+		class="flex flex-wrap items-end gap-2"
+	>
+		<input type="hidden" name="year" value={data.year} />
+		<input
+			type="file"
+			name="file"
+			multiple
+			required
+			accept="application/pdf,image/*"
+			class="text-xs"
+		/>
+		<select name="taxTagId" class="rounded-md border-slate-300 py-1 text-xs">
+			{#each data.tags as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+			<option value="">Other / pension savings</option>
+		</select>
+		<input
+			name="note"
+			placeholder="Note (e.g. institution)"
+			class="w-48 rounded-md border-slate-300 py-1 text-xs"
+		/>
+		<button class="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-50">Upload</button>
+		{#if form && 'certError' in form}<span class="text-xs text-red-700">{form.certError}</span>{/if}
+	</form>
+</section>
+
 <section class="mt-8 rounded-xl border border-slate-200 bg-white p-5">
 	<div class="mb-3 flex items-baseline justify-between">
 		<h2 class="font-semibold">Tags</h2>

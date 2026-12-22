@@ -14,6 +14,7 @@
 		{ href: '/envelopes', label: 'Envelopes' },
 		{ href: '/tax', label: 'Tax' },
 		{ href: '/shared', label: 'Shared' },
+		{ href: '/documents', label: 'Documents' },
 		{ href: '/recurring', label: 'Recurring' },
 		{ href: '/forecast', label: 'Forecast' },
 		{ href: '/net-worth', label: 'Net worth' }

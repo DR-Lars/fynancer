@@ -9,13 +9,24 @@ import {
 	taxYears,
 	type TaxTagInput
 } from '$lib/server/services/taxTags';
+import {
+	certificatesFor,
+	deleteDocument,
+	DocumentError,
+	uploadDocument
+} from '$lib/server/services/documents';
+import { readFiles } from '$lib/server/documentForm';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
 	const years = await taxYears(db());
 	const asked = Number(url.searchParams.get('year'));
 	const year = asked >= 1990 && asked <= 2100 ? asked : (years[0] ?? new Date().getFullYear());
-	return { years: years.includes(year) ? years : [year, ...years], ...(await taxYear(db(), year)) };
+	return {
+		years: years.includes(year) ? years : [year, ...years],
+		...(await taxYear(db(), year)),
+		certificates: await certificatesFor(db(), year)
+	};
 };
 
 /** "40" or "12,50" → cents; empty → null; invalid → undefined. */
@@ -51,6 +62,32 @@ function readTag(form: FormData): TaxTagInput | string {
 }
 
 export const actions: Actions = {
+	uploadCertificate: async ({ request }) => {
+		const form = await request.formData();
+		const files = readFiles(form);
+		const year = Number(form.get('year'));
+		if (!files.length) return fail(400, { certError: 'Choose a file.' });
+		try {
+			for (const f of files) {
+				await uploadDocument(
+					db(),
+					{ filename: f.name, bytes: new Uint8Array(await f.arrayBuffer()) },
+					{
+						kind: 'certificate',
+						taxTagId: Number(form.get('taxTagId')) || null,
+						taxYear: year,
+						note: String(form.get('note') ?? '')
+					}
+				);
+			}
+		} catch (e) {
+			if (e instanceof DocumentError) return fail(400, { certError: e.message });
+			throw e;
+		}
+	},
+	deleteCertificate: async ({ request }) => {
+		await deleteDocument(db(), Number((await request.formData()).get('id')));
+	},
 	saveTag: async ({ request }) => {
 		const form = await request.formData();
 		const tag = readTag(form);

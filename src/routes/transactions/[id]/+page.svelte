@@ -172,6 +172,103 @@
 			</div>
 
 			<div class="rounded-xl border border-slate-200 bg-white p-6 text-sm">
+				<h2 class="mb-1 font-semibold">Receipt / invoice</h2>
+				{#if data.documents.length}
+					<ul class="mb-3 space-y-2">
+						{#each data.documents as d (d.id)}
+							<li class="flex items-start justify-between gap-2">
+								<a
+									href="/documents/{d.id}/file"
+									target="_blank"
+									rel="noopener"
+									class="flex items-center gap-2 hover:underline"
+								>
+									{#if d.mimeType.startsWith('image/') && d.mimeType !== 'image/heic'}
+										<img
+											src="/documents/{d.id}/file"
+											alt=""
+											class="h-10 w-8 rounded border border-slate-200 object-cover"
+											loading="lazy"
+										/>
+									{:else}
+										<span
+											class="flex h-10 w-8 items-center justify-center rounded border border-slate-200 bg-slate-50 text-[10px] text-slate-500"
+											>PDF</span
+										>
+									{/if}
+									<span class="break-all">{d.filename}</span>
+								</a>
+								<span class="flex shrink-0 gap-2 text-xs">
+									<form method="POST" action="?/unlinkDocument" use:enhance>
+										<input type="hidden" name="id" value={d.id} />
+										<button
+											class="text-slate-500 hover:underline"
+											title="Keep the file, but not on this transaction">Unlink</button
+										>
+									</form>
+									<form
+										method="POST"
+										action="?/deleteDocument"
+										use:enhance
+										onsubmit={(e) => {
+											if (!confirm(`Delete ${d.filename}?`)) e.preventDefault();
+										}}
+									>
+										<input type="hidden" name="id" value={d.id} />
+										<button class="text-red-600 hover:underline">Delete</button>
+									</form>
+								</span>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				<form
+					method="POST"
+					action="?/attach"
+					enctype="multipart/form-data"
+					use:enhance
+					class="flex flex-wrap items-center gap-2"
+				>
+					<input
+						type="file"
+						name="file"
+						accept="application/pdf,image/*"
+						required
+						class="max-w-full text-xs"
+					/>
+					<select name="kind" class="rounded-md border-slate-300 py-1 text-xs">
+						<option value="receipt">Receipt</option>
+						<option value="invoice">Invoice</option>
+					</select>
+					<button class="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-50"
+						>Attach</button
+					>
+				</form>
+				{#if data.waitingDocuments.length}
+					<form
+						method="POST"
+						action="?/linkDocument"
+						use:enhance
+						class="mt-2 flex flex-wrap items-center gap-2 text-xs"
+					>
+						<select name="documentId" class="max-w-56 rounded-md border-slate-300 py-1 text-xs">
+							{#each data.waitingDocuments as w (w.id)}
+								<option value={w.id}
+									>{w.filename}{w.amountCents !== null
+										? ` · ${formatCents(w.amountCents)}`
+										: ''}{w.docDate ? ` · ${formatDate(w.docDate)}` : ''}</option
+								>
+							{/each}
+						</select>
+						<button class="text-slate-600 underline">Link an uploaded document</button>
+					</form>
+				{/if}
+				{#if form && 'docError' in form}<p class="mt-2 text-xs text-red-700">
+						{form.docError}
+					</p>{/if}
+			</div>
+
+			<div class="rounded-xl border border-slate-200 bg-white p-6 text-sm">
 				<h2 class="mb-1 font-semibold">Tax</h2>
 				<p class="mb-3 text-xs text-slate-500">
 					Tag it for the tax return (gifts, childcare, …). It then shows up in the
