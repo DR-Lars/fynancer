@@ -599,3 +599,46 @@ export const settlements = pgTable('settlements', {
 	note: text('note'),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
+
+// ---------------------------------------------------------------------------
+// Receipts, invoices and certificates (3.4)
+// ---------------------------------------------------------------------------
+
+export const attachmentKind = pgEnum('attachment_kind', [
+	'receipt',
+	'invoice',
+	'certificate',
+	'other'
+]);
+
+/**
+ * Uploaded documents, stored in the database (one pg_dump backs up everything). Linked to a
+ * transaction, or still waiting for one. Certificates (attesten) for the tax return can also
+ * belong to a tax tag and an income year without a transaction.
+ */
+export const attachments = pgTable(
+	'attachments',
+	{
+		id: serial('id').primaryKey(),
+		filename: text('filename').notNull(),
+		mimeType: text('mime_type').notNull(),
+		sizeBytes: integer('size_bytes').notNull(),
+		sha256: text('sha256').notNull().unique(),
+		data: bytea('data').notNull(),
+		kind: attachmentKind('kind').notNull().default('receipt'),
+		transactionId: bigint('transaction_id', { mode: 'number' }).references(() => transactions.id, {
+			onDelete: 'set null'
+		}),
+		/** What the document says, to find the matching transaction (positive = you paid). */
+		amountCents: bigint('amount_cents', { mode: 'number' }),
+		docDate: date('doc_date'),
+		merchant: text('merchant'),
+		note: text('note'),
+		taxTagId: integer('tax_tag_id').references(() => taxTags.id, { onDelete: 'set null' }),
+		taxYear: integer('tax_year'),
+		/** Filled in by OCR later. */
+		ocrText: text('ocr_text'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [index('attachments_transaction_idx').on(t.transactionId)]
+);
