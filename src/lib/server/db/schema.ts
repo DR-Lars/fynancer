@@ -486,7 +486,9 @@ export const alerts = pgTable(
 		accountId: integer('account_id').references(() => accounts.id, { onDelete: 'cascade' }),
 		amountCents: bigint('amount_cents', { mode: 'number' }),
 		status: alertStatus('status').notNull().default('new'),
-		firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow()
+		firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+		/** When it went out in an alert email (3.5); null = not emailed. */
+		emailedAt: timestamp('emailed_at', { withTimezone: true })
 	},
 	(t) => [index('alerts_date_idx').on(t.date)]
 );
@@ -642,3 +644,21 @@ export const attachments = pgTable(
 	},
 	(t) => [index('attachments_transaction_idx').on(t.transactionId)]
 );
+
+// ---------------------------------------------------------------------------
+// Monthly report (3.5)
+// ---------------------------------------------------------------------------
+
+/** One report per calendar month: the figures as they were when it was made. */
+export const reports = pgTable('reports', {
+	id: serial('id').primaryKey(),
+	/** YYYY-MM */
+	month: text('month').notNull().unique(),
+	content: jsonb('content').notNull(),
+	generatedAt: timestamp('generated_at', { withTimezone: true }).notNull().defaultNow(),
+	/** Made by the monthly job (true) or by hand. */
+	automatic: boolean('automatic').notNull().default(false),
+	emailedAt: timestamp('emailed_at', { withTimezone: true }),
+	emailedTo: text('emailed_to'),
+	emailError: text('email_error')
+});
