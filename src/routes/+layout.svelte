@@ -23,6 +23,7 @@
 	/** Setup pages, behind "More". */
 	const more = [
 		{ href: '/import', label: 'Import' },
+		{ href: '/sync', label: 'Bank sync' },
 		{ href: '/accounts', label: 'Accounts' },
 		{ href: '/transfers', label: 'Transfers' },
 		{ href: '/categories', label: 'Categories' },
