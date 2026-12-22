@@ -78,6 +78,13 @@
       "when": 1797981886958,
       "tag": "0010_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797983127913,
+      "tag": "0011_bank_sync",
+      "breakpoints": true
     }
   ]
 }

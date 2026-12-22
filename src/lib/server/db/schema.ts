@@ -144,10 +144,16 @@ export const transactions = pgTable(
 		statusReason: text('status_reason'),
 		balanceAfterCents: bigint('balance_after_cents', { mode: 'number' }),
 		dedupHash: text('dedup_hash').notNull(),
+		/**
+		 * Duplicate key of the same payment seen in the other source (bank export vs. bank
+		 * sync, phase 4). That copy was not inserted; this row stands for both.
+		 */
+		twinHash: text('twin_hash'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(t) => [
 		uniqueIndex('transactions_account_dedup_uq').on(t.accountId, t.dedupHash),
+		index('transactions_account_twin_idx').on(t.accountId, t.twinHash),
 		index('transactions_account_date_idx').on(t.accountId, t.bookingDate),
 		index('transactions_date_idx').on(t.bookingDate),
 		index('transactions_counterparty_iban_idx').on(t.counterpartyIban)
@@ -662,3 +668,51 @@ export const reports = pgTable('reports', {
 	emailedTo: text('emailed_to'),
 	emailError: text('email_error')
 });
+
+// ---------------------------------------------------------------------------
+// Automatic bank sync through Enable Banking (phase 4)
+// ---------------------------------------------------------------------------
+
+export const bankConnectionStatus = pgEnum('bank_connection_status', [
+	'pending',
+	'active',
+	'expired',
+	'error'
+]);
+
+/** One consent at one bank (PSD2 session). Renewing makes a new one. */
+export const bankConnections = pgTable('bank_connections', {
+	id: serial('id').primaryKey(),
+	aspspName: text('aspsp_name').notNull(),
+	aspspCountry: char('aspsp_country', { length: 2 }).notNull(),
+	/** Random value that ties the bank's redirect back to this row. */
+	state: text('state').notNull().unique(),
+	sessionId: text('session_id').unique(),
+	status: bankConnectionStatus('status').notNull().default('pending'),
+	/** Consent end, as the bank granted it. */
+	validUntil: timestamp('valid_until', { withTimezone: true }),
+	lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+	lastError: text('last_error'),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/** An account inside a connection, tied to one of our accounts. */
+export const bankConnectionAccounts = pgTable(
+	'bank_connection_accounts',
+	{
+		id: serial('id').primaryKey(),
+		connectionId: integer('connection_id')
+			.notNull()
+			.references(() => bankConnections.id, { onDelete: 'cascade' }),
+		/** Enable Banking's account uid (changes with every new consent). */
+		uid: text('uid').notNull().unique(),
+		accountId: integer('account_id')
+			.notNull()
+			.references(() => accounts.id, { onDelete: 'cascade' }),
+		iban: text('iban'),
+		name: text('name'),
+		/** Newest booking date fetched so far. */
+		syncedUntil: date('synced_until')
+	},
+	(t) => [index('bank_connection_accounts_conn_idx').on(t.connectionId)]
+);
