@@ -170,7 +170,8 @@ export async function listTransactions(db: Db, f: TransactionFilter) {
 			balanceAfterCents: transactions.balanceAfterCents,
 			myAmountCents: sql<number>`${myAmount}`.mapWith(Number),
 			categories: categoryInfo,
-			taxTags: taxTagInfo
+			taxTags: taxTagInfo,
+			documents: sql<number>`(select count(*) from attachments a where a.transaction_id = ${TX_ID})::int`
 		})
 		.from(transactions)
 		.innerJoin(accounts, eq(accounts.id, transactions.accountId))

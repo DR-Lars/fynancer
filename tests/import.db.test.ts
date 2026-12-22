@@ -64,6 +64,16 @@ import {
 	removeSettlement
 } from '../src/lib/server/services/shared';
 import { spendingByCategory } from '../src/lib/server/services/dashboard';
+import {
+	certificatesFor,
+	DocumentError,
+	documentFile,
+	documentsFor,
+	listDocuments,
+	matchesFor,
+	updateDocument,
+	uploadDocument
+} from '../src/lib/server/services/documents';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -690,5 +700,53 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		for (const e of (await personLedger(db, sara))!.ledger)
 			if (e.kind === 'cost') await removeSharedCost(db, e.id);
 		expect(await snapshot()).toEqual(before);
+	});
+
+	it('stores receipts and finds the matching transaction', async () => {
+		const pay = (await listTransactions(db, { direction: 'out', pageSize: 1 })).rows[0];
+		const pdf = new TextEncoder().encode('%PDF-1.4\n1 0 obj << >> endobj\n%%EOF\n' + pay.id);
+		const id = await uploadDocument(
+			db,
+			{ filename: 'receipt.pdf', bytes: pdf },
+			{ amountCents: -pay.amountCents, docDate: pay.bookingDate, merchant: pay.counterpartyName }
+		);
+		// Same file again: refused, pointing at the first one.
+		await expect(uploadDocument(db, { filename: 'again.pdf', bytes: pdf })).rejects.toMatchObject({
+			existingId: id
+		});
+		await expect(
+			uploadDocument(db, {
+				filename: 'x.html',
+				bytes: new TextEncoder().encode('<html>hello world</html>')
+			})
+		).rejects.toBeInstanceOf(DocumentError);
+
+		expect((await listDocuments(db, 'unlinked')).map((d) => d.id)).toContain(id);
+		const m = await matchesFor(db, {
+			amountCents: -pay.amountCents,
+			docDate: pay.bookingDate,
+			merchant: pay.counterpartyName
+		});
+		expect(m.map((x) => x.id)).toContain(pay.id);
+
+		await updateDocument(db, id, { transactionId: pay.id });
+		expect((await documentsFor(db, pay.id)).map((d) => d.id)).toEqual([id]);
+		expect((await listDocuments(db, 'unlinked')).map((d) => d.id)).not.toContain(id);
+		expect((await listTransactions(db, { direction: 'out', pageSize: 1 })).rows[0].documents).toBe(
+			1
+		);
+		const f = await documentFile(db, id);
+		expect(f!.mimeType).toBe('application/pdf');
+		expect(new Uint8Array(f!.data)).toEqual(pdf);
+
+		// A certificate for the tax return of a year, not linked to a transaction.
+		const gifts = (await listTaxTags(db)).find((t) => t.systemKey === 'gifts')!;
+		const cert = await uploadDocument(
+			db,
+			{ filename: 'attest.pdf', bytes: new TextEncoder().encode('%PDF-1.4\nattest 2026') },
+			{ kind: 'certificate', taxTagId: gifts.id, taxYear: 2026 }
+		);
+		expect((await certificatesFor(db, 2026)).map((c) => c.id)).toEqual([cert]);
+		expect((await listDocuments(db, 'unlinked')).map((d) => d.id)).not.toContain(cert);
 	});
 });
