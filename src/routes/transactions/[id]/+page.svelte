@@ -41,6 +41,12 @@
 		);
 		return `/rules?${p}`;
 	});
+	let shareMode = $state<'percent' | 'fixed'>('percent');
+	let sharePerson = $state(data.people[0] ? String(data.people[0].id) : '');
+	// A person whose IBAN is this transaction's counterparty: likely a repayment from them.
+	const fromPerson = $derived(
+		t.counterpartyIban ? data.people.find((p) => p.iban === t.counterpartyIban) : undefined
+	);
 	let linkAccount = $state('');
 	let linkSecurity = $state('');
 	const linkTarget = $derived(data.linkTargets.find((a) => String(a.id) === linkAccount));
@@ -239,6 +245,121 @@
 							{form.tagError}
 						</p>{/if}
 				{/if}
+			</div>
+
+			<div class="rounded-xl border border-slate-200 bg-white p-6 text-sm">
+				<h2 class="mb-1 font-semibold">Shared costs</h2>
+				{#if data.sharing.settlement}
+					{@const s = data.sharing.settlement}
+					<div
+						class="mb-3 flex items-start justify-between gap-2 rounded-md bg-emerald-50 p-2 text-emerald-900"
+					>
+						<span>
+							{s.amountCents > 0 ? 'Repayment from' : 'Repayment to'}
+							<a href="/shared/{s.personId}" class="underline">{s.name}</a>
+						</span>
+						<form method="POST" action="?/unrepayment" use:enhance>
+							<input type="hidden" name="id" value={s.id} />
+							<button class="text-xs text-red-600 hover:underline">Remove</button>
+						</form>
+					</div>
+				{:else}
+					<p class="mb-3 text-xs text-slate-500">
+						{t.amountCents < 0
+							? 'Paid for someone else too? Their part is what they owe you.'
+							: 'A refund that is partly someone else’s, or a repayment from someone.'}
+						<a href="/shared" class="underline">Overview</a>
+					</p>
+					{#if data.sharing.shares.length}
+						<ul class="mb-3 space-y-1">
+							{#each data.sharing.shares as sh (sh.id)}
+								<li class="flex items-start justify-between gap-2">
+									<span>
+										<a href="/shared/{sh.personId}" class="font-medium hover:underline">{sh.name}</a
+										>
+										{sh.amountCents > 0 ? 'owes you' : 'you owe'}
+										<span class="tabular-nums">{formatCents(Math.abs(sh.amountCents))}</span
+										>{#if sh.percent}{' '}<span class="text-xs text-slate-400"
+												>({sh.percent} %)</span
+											>{/if}
+									</span>
+									<form method="POST" action="?/unshare" use:enhance>
+										<input type="hidden" name="id" value={sh.id} />
+										<button class="text-xs text-red-600 hover:underline">Remove</button>
+									</form>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if t.status === 'booked'}
+						<form method="POST" action="?/share" use:enhance class="space-y-2">
+							<div class="flex flex-wrap items-end gap-2">
+								<label class="grow">
+									<span class="block text-xs text-slate-500">With</span>
+									<select
+										name="personId"
+										bind:value={sharePerson}
+										class="w-full rounded-md border-slate-300 text-sm"
+									>
+										{#each data.people as p (p.id)}<option value={String(p.id)}>{p.name}</option
+											>{/each}
+										<option value="">New person…</option>
+									</select>
+								</label>
+								{#if sharePerson === ''}
+									<label class="grow">
+										<span class="block text-xs text-slate-500">Name</span>
+										<input name="newPerson" class="w-full rounded-md border-slate-300 text-sm" />
+									</label>
+								{/if}
+							</div>
+							<div class="flex flex-wrap items-end gap-2">
+								<label>
+									<span class="block text-xs text-slate-500">Their part</span>
+									<select
+										name="mode"
+										bind:value={shareMode}
+										class="rounded-md border-slate-300 text-sm"
+									>
+										<option value="percent">%</option>
+										<option value="fixed">€</option>
+									</select>
+								</label>
+								<input
+									name="value"
+									inputmode="decimal"
+									placeholder={shareMode === 'percent' ? '50' : '0,00'}
+									class="w-24 rounded-md border-slate-300 text-sm"
+								/>
+								<button class="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50"
+									>Share</button
+								>
+							</div>
+						</form>
+						{#if !data.sharing.shares.length && data.people.length}
+							<form
+								method="POST"
+								action="?/repayment"
+								use:enhance
+								class="mt-3 flex items-center gap-2"
+							>
+								<input type="hidden" name="personId" value={fromPerson?.id ?? sharePerson} />
+								<button
+									class="text-xs text-slate-600 underline disabled:opacity-40"
+									disabled={!fromPerson && !sharePerson}
+								>
+									Record as repayment {t.amountCents > 0 ? 'from' : 'to'}
+									{fromPerson?.name ??
+										data.people.find((p) => String(p.id) === sharePerson)?.name ??
+										'…'}
+								</button>
+							</form>
+						{/if}
+					{/if}
+				{/if}
+				{#if form && 'shareError' in form}<p class="mt-2 text-xs text-red-700">
+						{form.shareError}
+					</p>{/if}
 			</div>
 
 			<div class="rounded-xl border border-slate-200 bg-white p-6 text-sm">

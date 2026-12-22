@@ -18,6 +18,16 @@ import {
 	setTaxTag,
 	taxTagsFor
 } from '$lib/server/services/taxTags';
+import {
+	listPeople,
+	recordSettlement,
+	removeSettlement,
+	removeSharedCost,
+	savePerson,
+	shareTransaction,
+	SharedError,
+	sharingFor
+} from '$lib/server/services/shared';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -31,6 +41,7 @@ export const load: PageServerLoad = async ({ params }) => {
 		listTaxTags(db()),
 		taxTagsFor(db(), t.id)
 	]);
+	const [people, sharing] = await Promise.all([listPeople(db()), sharingFor(db(), t.id)]);
 	const own = accounts.find((a) => a.id === t.accountId);
 	const isBusiness = own?.role === 'business';
 	return {
@@ -40,6 +51,8 @@ export const load: PageServerLoad = async ({ params }) => {
 		trade,
 		taxTags: taxTags.map((g) => ({ id: g.id, name: g.name, description: g.description })),
 		tagged,
+		people: people.map((p) => ({ id: p.id, name: p.name, iban: p.iban })),
+		sharing,
 		// Accounts this transaction can be coupled to (same personal/business scope).
 		linkTargets: accounts
 			.filter((a) => a.isOwn && a.id !== t.accountId && (a.role === 'business') === isBusiness)
@@ -51,7 +64,50 @@ function euroToCents(v: FormDataEntryValue): number {
 	return Math.round(Number(String(v).trim().replace(',', '.')) * 100);
 }
 
+/** The person from the form: an existing one, or a new one by name. */
+async function personFrom(form: FormData): Promise<number> {
+	const id = Number(form.get('personId'));
+	if (id) return id;
+	const name = String(form.get('newPerson') ?? '').trim();
+	if (!name) throw new SharedError('Choose a person or type a new name.');
+	return savePerson(db(), null, { name });
+}
+
 export const actions: Actions = {
+	share: async ({ request, params }) => {
+		const form = await request.formData();
+		try {
+			const personId = await personFrom(form);
+			const value = String(form.get('value') ?? '').trim();
+			if (form.get('mode') === 'fixed') {
+				const c = euroToCents(value);
+				if (!Number.isFinite(c) || c <= 0) throw new SharedError('Enter their share in euros.');
+				await shareTransaction(db(), Number(params.id), personId, { fixedCents: c });
+			} else {
+				const pct = Number(value.replace(',', '.') || '50');
+				await shareTransaction(db(), Number(params.id), personId, { percent: Math.round(pct) });
+			}
+		} catch (e) {
+			if (e instanceof SharedError) return fail(400, { shareError: e.message });
+			throw e;
+		}
+	},
+	unshare: async ({ request }) => {
+		await removeSharedCost(db(), Number((await request.formData()).get('id')));
+	},
+	repayment: async ({ request, params }) => {
+		const form = await request.formData();
+		try {
+			const personId = await personFrom(form);
+			await recordSettlement(db(), { personId, transactionId: Number(params.id) });
+		} catch (e) {
+			if (e instanceof SharedError) return fail(400, { shareError: e.message });
+			throw e;
+		}
+	},
+	unrepayment: async ({ request }) => {
+		await removeSettlement(db(), Number((await request.formData()).get('id')));
+	},
 	tag: async ({ request, params }) => {
 		const form = await request.formData();
 		const taxTagId = Number(form.get('taxTagId'));
