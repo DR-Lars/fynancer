@@ -1,15 +1,9 @@
 import { desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import {
-	accounts,
-	balances,
-	importBatches,
-	importProfiles,
-	transactions,
-	transactionsRaw
-} from '../db/schema';
+import { accounts, balances, importBatches, importProfiles, transactionsRaw } from '../db/schema';
 import { parseBankFile } from '../import';
 import { computeDedupHashes, fileHash } from '../import/dedup';
+import { insertTransactions } from './ingest';
 import { BANK_NAMES, ImportError, type BankId, type NormalizedTransaction } from '../import/types';
 
 export interface ImportInput {
@@ -132,34 +126,12 @@ export async function importBankFile(db: Db, input: ImportInput): Promise<Import
 		for (const [key, rows] of byAccount) {
 			const accountId = accountByKey.get(key)!.id;
 			const hashes = computeDedupHashes(rows);
-			const values = rows.map((t, i) => ({
+			inserted += await insertTransactions(
+				tx as unknown as Db,
 				accountId,
-				batchId: batch.id,
-				rawId: rawIdByRow.get(t.rowNumber) ?? null,
-				bookingDate: t.bookingDate,
-				valueDate: t.valueDate,
-				amountCents: t.amountCents,
-				currency: t.currency,
-				counterpartyName: t.counterpartyName,
-				counterpartyIban: t.counterpartyIban,
-				counterpartyBic: t.counterpartyBic,
-				description: t.description,
-				structuredReference: t.structuredReference,
-				transactionType: t.transactionType,
-				bankReference: t.bankReference,
-				status: t.status,
-				statusReason: t.statusReason,
-				balanceAfterCents: t.balanceAfterCents,
-				dedupHash: hashes[i]
-			}));
-			for (const part of chunks(values)) {
-				const res = await tx
-					.insert(transactions)
-					.values(part)
-					.onConflictDoNothing({ target: [transactions.accountId, transactions.dedupHash] })
-					.returning({ id: transactions.id });
-				inserted += res.length;
-			}
+				batch.id,
+				rows.map((t, i) => ({ t, hash: hashes[i], rawId: rawIdByRow.get(t.rowNumber) ?? null }))
+			);
 
 			// 4. End-of-day balances, when the bank provides them (KBC).
 			await storeBankBalances(tx as unknown as Db, accountId, rows);
@@ -235,7 +207,7 @@ export async function resolveAccountWithoutIban(
 	return account;
 }
 
-async function storeBankBalances(tx: Db, accountId: number, rows: NormalizedTransaction[]) {
+export async function storeBankBalances(tx: Db, accountId: number, rows: NormalizedTransaction[]) {
 	const withBalance = rows.filter((t) => t.balanceAfterCents !== null);
 	if (!withBalance.length) return;
 
