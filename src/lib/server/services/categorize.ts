@@ -6,10 +6,11 @@ import { detectTransfers } from './transfers';
 import { refreshRecurring } from './recurring';
 import { applySimilarity, clearSimilarity } from './learning';
 import { refreshAlerts } from './alerts';
+import { applyTaxRules } from './taxTags';
 
 /**
  * Recomputes everything derived automatically: transfers first (they take precedence),
- * then rules for whatever is left, then what can be learned from your own corrections
+ * then rules for whatever is left (categories, then tax tags), then what can be learned from your own corrections
  * (similarity), then recurring series (which use the categories), and last the alerts
  * (which use all of the above).
  * Manual choices are never touched.
@@ -19,10 +20,11 @@ export async function refreshDerived(db: Db) {
 	const transfers = await detectTransfers(db);
 	await clearSimilarity(db);
 	const categorised = await applyRules(db);
+	const taxTagged = await applyTaxRules(db);
 	const learned = await applySimilarity(db);
 	const recurring = await refreshRecurring(db);
 	const alerts = await refreshAlerts(db);
-	return { ...transfers, categorised, learned, recurring, alerts };
+	return { ...transfers, categorised, taxTagged, learned, recurring, alerts };
 }
 
 /**

@@ -3,6 +3,7 @@ import type { Db } from '../db';
 import {
 	categories,
 	rules,
+	taxTags,
 	transactionCategories,
 	transactions,
 	type RuleConditions
@@ -73,10 +74,13 @@ export async function listRules(db: Db) {
 			enabled: rules.enabled,
 			conditions: rules.conditions,
 			categoryId: rules.categoryId,
-			categoryName: categories.name
+			categoryName: categories.name,
+			taxTagId: rules.taxTagId,
+			taxTagName: taxTags.name
 		})
 		.from(rules)
-		.innerJoin(categories, eq(categories.id, rules.categoryId))
+		.leftJoin(categories, eq(categories.id, rules.categoryId))
+		.leftJoin(taxTags, eq(taxTags.id, rules.taxTagId))
 		.orderBy(asc(rules.priority), asc(rules.id));
 }
 
@@ -85,7 +89,8 @@ export interface RuleInput {
 	priority: number;
 	enabled: boolean;
 	conditions: RuleConditions;
-	categoryId: number;
+	categoryId: number | null;
+	taxTagId?: number | null;
 }
 
 export async function saveRule(db: Db, id: number | null, input: RuleInput): Promise<number> {
@@ -99,6 +104,7 @@ export async function saveRule(db: Db, id: number | null, input: RuleInput): Pro
 
 export async function deleteRule(db: Db, id: number): Promise<void> {
 	// Categories this rule set are removed too, so the transactions get re-evaluated.
+	// Tax tags it set go with the rule (cascade).
 	await db.transaction(async (tx) => {
 		await tx.delete(transactionCategories).where(eq(transactionCategories.ruleId, id));
 		await tx.delete(rules).where(eq(rules.id, id));
@@ -133,9 +139,10 @@ export async function previewRule(db: Db, conditions: RuleConditions, limit = 10
  * Returns the number of transactions whose category changed.
  */
 export async function applyRules(db: Db): Promise<number> {
+	// Only rules that set a category; rules that only set a tax tag are applied in taxTags.ts.
 	const ruleList = (
 		await db.select().from(rules).orderBy(asc(rules.priority), asc(rules.id))
-	).filter((r) => r.enabled);
+	).filter((r): r is typeof r & { categoryId: number } => r.enabled && r.categoryId !== null);
 
 	return db.transaction(async (tx) => {
 		// Candidates: booked, and no assignment other than from a rule.

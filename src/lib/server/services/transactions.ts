@@ -3,8 +3,10 @@ import type { Db } from '../db';
 import {
 	accounts,
 	categories,
+	taxTags,
 	transactionCategories,
 	transactions,
+	transactionTaxTags,
 	transfers,
 	transactionsRaw
 } from '../db/schema';
@@ -18,6 +20,8 @@ export interface TransactionFilter {
 	category?: number | 'none';
 	/** Only income (in) or spending (out). */
 	direction?: 'in' | 'out';
+	/** A tax tag id. */
+	taxTagId?: number;
 	page?: number;
 	pageSize?: number;
 }
@@ -69,6 +73,12 @@ function conditions(f: TransactionFilter): SQL | undefined {
 			where tc.transaction_id = ${TX_ID} and (c.id = ${f.category} or c.parent_id = ${f.category})
 		)`);
 	}
+	if (f.taxTagId) {
+		parts.push(sql`exists (
+			select 1 from ${transactionTaxTags} x
+			where x.transaction_id = ${TX_ID} and x.tax_tag_id = ${f.taxTagId} and not x.excluded
+		)`);
+	}
 	if (f.search?.trim()) {
 		const q = `%${f.search.trim().replace(/[\\%_]/g, (c) => '\\' + c)}%`;
 		parts.push(
@@ -100,6 +110,13 @@ const categoryInfo = sql<
 	where tc.transaction_id = ${TX_ID}
 )`;
 
+/** Tax tag names per transaction (3.2). */
+const taxTagInfo = sql<{ id: number; name: string }[] | null>`(
+	select json_agg(json_build_object('id', g.id, 'name', g.name) order by g.sort_order, g.name)
+	from ${transactionTaxTags} x join ${taxTags} g on g.id = x.tax_tag_id
+	where x.transaction_id = ${TX_ID} and not x.excluded
+)`;
+
 export async function listTransactions(db: Db, f: TransactionFilter) {
 	const pageSize = Math.min(f.pageSize ?? 100, 500);
 	const page = Math.max(f.page ?? 1, 1);
@@ -122,7 +139,8 @@ export async function listTransactions(db: Db, f: TransactionFilter) {
 			status: transactions.status,
 			statusReason: transactions.statusReason,
 			balanceAfterCents: transactions.balanceAfterCents,
-			categories: categoryInfo
+			categories: categoryInfo,
+			taxTags: taxTagInfo
 		})
 		.from(transactions)
 		.innerJoin(accounts, eq(accounts.id, transactions.accountId))
@@ -151,7 +169,7 @@ export async function listTransactions(db: Db, f: TransactionFilter) {
 		.where(where);
 
 	return {
-		rows: rows.map((r) => ({ ...r, categories: r.categories ?? [] })),
+		rows: rows.map((r) => ({ ...r, categories: r.categories ?? [], taxTags: r.taxTags ?? [] })),
 		page,
 		pageSize,
 		total: totals.count,

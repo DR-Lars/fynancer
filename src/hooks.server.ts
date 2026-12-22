@@ -3,6 +3,7 @@ import { building } from '$app/environment';
 import { config } from '$lib/server/config';
 import { db, runMigrations } from '$lib/server/db/client';
 import { ensureDefaultCategories } from '$lib/server/services/categories';
+import { ensureDefaultTaxTags } from '$lib/server/services/taxTags';
 import { SESSION_COOKIE, verifySessionToken } from '$lib/server/auth';
 
 export const init: ServerInit = async () => {
@@ -13,6 +14,7 @@ export const init: ServerInit = async () => {
 	}
 	await runMigrations();
 	await ensureDefaultCategories(db());
+	await ensureDefaultTaxTags(db());
 };
 
 const PUBLIC_PATHS = ['/login'];

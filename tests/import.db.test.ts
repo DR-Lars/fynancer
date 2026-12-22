@@ -41,6 +41,17 @@ import {
 	saveAlertSettings,
 	setAlertStatus
 } from '../src/lib/server/services/alerts';
+import {
+	deleteTaxTag,
+	ensureDefaultTaxTags,
+	excludeTaxTag,
+	listTaxTags,
+	resetTaxTag,
+	setTaxTag,
+	taxTagsFor,
+	taxYear,
+	taxYears
+} from '../src/lib/server/services/taxTags';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -59,6 +70,7 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		);
 		await migrate(db, { migrationsFolder: 'drizzle' });
 		await ensureDefaultCategories(db);
+		await ensureDefaultTaxTags(db);
 	});
 	afterAll(async () => close?.());
 
@@ -484,5 +496,62 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		expect(
 			(await listAlerts(db, 'all')).every((a) => a.type !== 'refused' || a.date >= '2026')
 		).toBe(true);
+	});
+
+	it('tags transactions for the tax return by rule and by hand', async () => {
+		const tags = await listTaxTags(db);
+		expect(tags.map((t) => t.systemKey)).toEqual(['gifts', 'childcare', 'service_vouchers']);
+		const gifts = tags.find((t) => t.systemKey === 'gifts')!;
+		await expect(deleteTaxTag(db, gifts.id)).rejects.toThrow(/Built-in/);
+		// Seeding again keeps your edits.
+		await db.execute(sql`update tax_tags set rate_pct = 25 where id = ${gifts.id}`);
+		await ensureDefaultTaxTags(db);
+		expect((await listTaxTags(db)).find((t) => t.id === gifts.id)!.ratePct).toBe(25);
+		await db.execute(sql`update tax_tags set rate_pct = 30 where id = ${gifts.id}`);
+
+		// A rule that only sets a tax tag leaves categories alone.
+		const before = await listTransactions(db, { search: 'NL94DEUT7023221035', pageSize: 500 });
+		await saveRule(db, null, {
+			name: 'Streaming as gift (test)',
+			priority: 50,
+			enabled: true,
+			categoryId: null,
+			taxTagId: gifts.id,
+			conditions: { counterpartyIban: 'NL94DEUT7023221035' }
+		});
+		const r = await refreshDerived(db);
+		expect(r.taxTagged).toBe(before.total);
+		const tagged = await listTransactions(db, { taxTagId: gifts.id, pageSize: 500 });
+		expect(tagged.total).toBe(before.total);
+		expect(tagged.rows.map((t) => t.categories)).toEqual(before.rows.map((t) => t.categories));
+		expect(tagged.rows[0].taxTags).toEqual([{ id: gifts.id, name: gifts.name }]);
+
+		// Removed by hand: stays removed after a refresh; undo hands it back to the rule.
+		const first = tagged.rows[0];
+		await excludeTaxTag(db, first.id, gifts.id);
+		await refreshDerived(db);
+		expect((await listTransactions(db, { taxTagId: gifts.id })).total).toBe(before.total - 1);
+		expect((await taxTagsFor(db, first.id))[0]).toMatchObject({ excluded: true, source: 'manual' });
+		await resetTaxTag(db, first.id, gifts.id);
+		expect((await taxTagsFor(db, first.id))[0]).toMatchObject({ excluded: false, source: 'rule' });
+
+		// By hand with a partial amount.
+		await setTaxTag(db, [first.id], gifts.id, 500);
+		await refreshDerived(db);
+		expect((await taxTagsFor(db, first.id))[0]).toMatchObject({
+			amountCents: 500,
+			source: 'manual'
+		});
+
+		const year = Number(first.bookingDate.slice(0, 4));
+		expect(await taxYears(db)).toContain(year);
+		const y = await taxYear(db, year);
+		const g = y.tags.find((t) => t.id === gifts.id)!.summary;
+		const inYear = tagged.rows.filter((t) => t.bookingDate.startsWith(String(year)));
+		expect(g.count).toBe(inYear.length);
+		expect(g.paidCents).toBe(
+			inYear.reduce((s, t) => s + (t.id === first.id ? 500 : -t.amountCents), 0)
+		);
+		expect(g.reductionCents).toBe(Math.round((g.eligibleCents * 30) / 100));
 	});
 });
