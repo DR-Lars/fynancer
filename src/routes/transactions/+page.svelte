@@ -266,6 +266,13 @@
 									: 'text-emerald-700'}"
 					>
 						{formatCents(t.amountCents, t.currency)}
+						{#if t.myAmountCents !== t.amountCents && t.status === 'booked'}
+							<span
+								class="block text-[11px] text-violet-700"
+								title="Shared costs: what counts for you"
+								>your part {formatCents(t.myAmountCents, t.currency)}</span
+							>
+						{/if}
 						{#if t.balanceAfterCents !== null}
 							<span class="block text-[11px] text-slate-400"
 								>{formatCents(t.balanceAfterCents, t.currency)}</span

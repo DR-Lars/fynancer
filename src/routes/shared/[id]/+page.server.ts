@@ -10,12 +10,14 @@ import {
 	savePerson,
 	SharedError
 } from '$lib/server/services/shared';
+import { listCategories } from '$lib/server/services/categories';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const data = await personLedger(db(), Number(params.id));
 	if (!data) error(404, 'Person not found');
-	return data;
+	const categories = (await listCategories(db())).filter((c) => c.kind === 'expense');
+	return { ...data, categories: categories.map((c) => ({ id: c.id, label: c.label })) };
 };
 
 /** "12,50" → 1250 (positive); invalid or empty → null. */
@@ -69,7 +71,8 @@ export const actions: Actions = {
 				date,
 				description: String(f.get('description') ?? '').trim() || null,
 				totalCents: cents(f.get('total')),
-				amountCents: sign * share
+				amountCents: sign * share,
+				categoryId: Number(f.get('categoryId')) || null
 			})
 		);
 	},

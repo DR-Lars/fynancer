@@ -14,8 +14,9 @@
 <h1 class="mb-2 text-2xl font-semibold">Shared costs</h1>
 <p class="mb-6 text-sm text-slate-500">
 	Who owes whom. Share a payment on its transaction page ("Share with someone"), add a cost someone
-	else paid on the person's page, and link their repayment when it comes in. Totals elsewhere still
-	count the whole payment and the repayment as income.
+	else paid on the person's page, and link their repayment when it comes in. Everywhere in Fynancer
+	only your own part counts: a shared payment for your part, a repayment not at all, and your part
+	of what someone else paid as spending.
 </p>
 
 <div class="mb-6 grid gap-4 sm:grid-cols-2">

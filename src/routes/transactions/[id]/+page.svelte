@@ -270,6 +270,11 @@
 							: 'A refund that is partly someone else’s, or a repayment from someone.'}
 						<a href="/shared" class="underline">Overview</a>
 					</p>
+					{#if t.myAmountCents !== t.amountCents}
+						<p class="mb-2 text-xs text-violet-700">
+							Counts for you: {formatCents(t.myAmountCents)} of {formatCents(t.amountCents)}.
+						</p>
+					{/if}
 					{#if data.sharing.shares.length}
 						<ul class="mb-3 space-y-1">
 							{#each data.sharing.shares as sh (sh.id)}

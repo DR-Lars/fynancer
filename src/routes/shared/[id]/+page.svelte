@@ -139,7 +139,7 @@
 									? 'you paid'
 									: `${p.name} paid`}{#if e.totalCents}{' '}{formatCents(
 										e.totalCents
-									)}{/if}{#if e.percent}, their share {e.percent} %{/if}
+									)}{/if}{#if e.percent}, their share {e.percent} %{/if}{#if e.categoryName}{' '}· {e.categoryName}{/if}
 							</span>
 						{:else}
 							{e.amountCents > 0 ? `${p.name} paid you back` : `You paid ${p.name} back`}
@@ -234,8 +234,16 @@
 				/>
 			</label>
 		</div>
+		<label class="block">
+			<span class="block text-xs text-slate-500">Category (for your spending)</span>
+			<select name="categoryId" class="w-full rounded-md border-slate-300 text-sm">
+				<option value="">Uncategorised</option>
+				{#each data.categories as c (c.id)}<option value={c.id}>{c.label}</option>{/each}
+			</select>
+		</label>
 		<p class="text-xs text-slate-400">
-			"{p.name} paid": the amount is your part, you owe it. "I paid": it is their part, they owe it.
+			"{p.name} paid": the amount is your part, you owe it, and it counts as your spending. "I paid (cash)":
+			it is their part, they owe it, and it lowers your spending.
 		</p>
 		<button class="rounded-md bg-slate-900 px-3 py-1.5 text-white">Add</button>
 	</form>
