@@ -27,6 +27,10 @@ services:
       APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
       ORIGIN: ${ORIGIN:-http://localhost:3000}
+      POSTAL_URL: ${POSTAL_URL:-}
+      POSTAL_API_KEY: ${POSTAL_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      SCHEDULER: ${SCHEDULER:-true}
     ports:
       - '3000:3000'
 

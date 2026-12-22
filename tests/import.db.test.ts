@@ -74,6 +74,8 @@ import {
 	updateDocument,
 	uploadDocument
 } from '../src/lib/server/services/documents';
+import { getReport, generateReport, listReports } from '../src/lib/server/services/report';
+import { runJobs, saveEmailSettings } from '../src/lib/server/services/jobs';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -748,5 +750,67 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		);
 		expect((await certificatesFor(db, 2026)).map((c) => c.id)).toEqual([cert]);
 		expect((await listDocuments(db, 'unlinked')).map((d) => d.id)).not.toContain(cert);
+	});
+
+	it('makes the monthly report and emails it once, with new alerts', async () => {
+		const until = (await listTransactions(db, { pageSize: 1 })).rows[0].bookingDate;
+		const lastFull = (() => {
+			const d = new Date(until.slice(0, 7) + '-01T00:00:00Z');
+			d.setUTCMonth(d.getUTCMonth() - 1);
+			return d.toISOString().slice(0, 7);
+		})();
+
+		// By hand: the report has the same totals as the dashboard.
+		const r = await generateReport(db, lastFull);
+		const [m] = await monthlyTotals(db, `${lastFull}-01`, `${lastFull}-28`);
+		expect(r.totals.expenseCents).toBe(m.expenseCents);
+		expect(r.complete).toBe(true);
+		expect((await listReports(db)).map((x) => x.month)).toContain(lastFull);
+
+		// The job: a fake Postal that records what is sent.
+		const sent: { subject: string; to: string[] }[] = [];
+		const fetchImpl = (async (_url: string, init: RequestInit) => {
+			const b = JSON.parse(String(init.body));
+			sent.push({ subject: b.subject, to: b.to });
+			return new Response(JSON.stringify({ status: 'success', data: {} }), { status: 200 });
+		}) as unknown as typeof fetch;
+		const ctx = {
+			mail: { postalUrl: 'https://postal.test', apiKey: 'k', from: 'f@example.com' },
+			appUrl: 'https://fyn.test',
+			fetchImpl
+		};
+
+		// Nothing to send while email is off; the report for the month before `now` is made.
+		const now = new Date(`${until.slice(0, 7)}-02T08:00:00Z`);
+		await db.execute(sql`delete from reports where month = ${lastFull}`);
+		const run1 = await runJobs(db, now, ctx);
+		expect(run1.report).toBe(lastFull);
+		expect(sent).toHaveLength(0);
+		expect((await getReport(db, lastFull))!.automatic).toBe(true);
+
+		// Switched on: the next month's report goes out once; alerts only from now on.
+		await db.execute(sql`delete from reports where month = ${lastFull}`);
+		await saveEmailSettings(db, {
+			to: 'lars@example.com',
+			reportEnabled: true,
+			alertsEnabled: true
+		});
+		const run2 = await runJobs(db, now, ctx);
+		expect(run2.report).toBe(lastFull);
+		expect(sent.map((s) => s.subject)).toEqual([expect.stringMatching(/^Fynancer · /)]);
+		expect((await getReport(db, lastFull))!.emailedTo).toBe('lars@example.com');
+		expect(run2.alertsEmailed).toBeUndefined(); // existing alerts are older than the switch
+
+		// A new critical alert after the switch.
+		await db.execute(
+			sql`insert into alerts (key, type, severity, date, title) values ('test:mail', 'refused', 'critical', ${until}, 'Test refused payment')`
+		);
+		const run3 = await runJobs(db, now, ctx);
+		expect(run3.report).toBeUndefined();
+		expect(run3.alertsEmailed).toBeGreaterThan(0);
+		expect(sent.at(-1)!.subject).toMatch(/new alert/);
+		const run4 = await runJobs(db, now, ctx);
+		expect(run4.alertsEmailed).toBeUndefined();
+		expect(sent).toHaveLength(2);
 	});
 });

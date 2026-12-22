@@ -4,6 +4,7 @@ import { config } from '$lib/server/config';
 import { db, runMigrations } from '$lib/server/db/client';
 import { ensureDefaultCategories } from '$lib/server/services/categories';
 import { ensureDefaultTaxTags } from '$lib/server/services/taxTags';
+import { startScheduler } from '$lib/server/scheduler';
 import { SESSION_COOKIE, verifySessionToken } from '$lib/server/auth';
 
 export const init: ServerInit = async () => {
@@ -15,6 +16,7 @@ export const init: ServerInit = async () => {
 	await runMigrations();
 	await ensureDefaultCategories(db());
 	await ensureDefaultTaxTags(db());
+	startScheduler();
 };
 
 const PUBLIC_PATHS = ['/login'];

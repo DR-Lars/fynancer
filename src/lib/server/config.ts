@@ -9,7 +9,15 @@ const schema = z
 		APP_PASSWORD: z.string().optional(),
 		/** Secret used to sign the session cookie. Required when APP_PASSWORD is set. */
 		SESSION_SECRET: z.string().optional(),
-		NODE_ENV: z.string().optional()
+		NODE_ENV: z.string().optional(),
+		/** Public URL of the app, for links in emails. */
+		ORIGIN: z.string().url().optional(),
+		/** Postal mail server (3.5): base URL, server API key and sender address. */
+		POSTAL_URL: z.string().url().optional(),
+		POSTAL_API_KEY: z.string().optional(),
+		MAIL_FROM: z.string().optional(),
+		/** Set to "false" to switch off the hourly job (monthly report, alert emails). */
+		SCHEDULER: z.string().optional()
 	})
 	.refine((c) => !c.APP_PASSWORD || (c.SESSION_SECRET && c.SESSION_SECRET.length >= 32), {
 		message: 'SESSION_SECRET must be at least 32 characters when APP_PASSWORD is set'
