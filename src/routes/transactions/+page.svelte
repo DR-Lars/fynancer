@@ -63,6 +63,19 @@
 				{/each}
 			</select>
 		</label>
+		{#if data.taxTags.length}
+			<label>
+				<span class="block text-slate-500">Tax tag</span>
+				<select name="tax" class="max-w-48 rounded-md border-slate-300 text-sm">
+					<option value="">All</option>
+					{#each data.taxTags as tag (tag.id)}
+						<option value={String(tag.id)} selected={data.filter.taxTagId === tag.id}
+							>{tag.name}</option
+						>
+					{/each}
+				</select>
+			</label>
+		{/if}
 		<label>
 			<span class="block text-slate-500">In / out</span>
 			<select name="direction" class="rounded-md border-slate-300 text-sm">
@@ -129,12 +142,20 @@
 			: 'hidden'}"
 	>
 		<span>{selected.length} selected →</span>
-		<select name="categoryId" required class="rounded-md border-slate-300 text-sm">
+		<select name="categoryId" class="rounded-md border-slate-300 text-sm">
 			<option value="">Category…</option>
 			<option value="auto">Automatic (rules / transfers)</option>
 			{#each data.categories as c (c.id)}<option value={c.id}>{c.label}</option>{/each}
 		</select>
 		<button class="rounded-md bg-slate-900 px-3 py-1.5 text-white">Apply</button>
+		<span class="text-slate-300">|</span>
+		<select name="taxTagId" class="max-w-48 rounded-md border-slate-300 text-sm">
+			<option value="">Tax tag…</option>
+			{#each data.taxTags as tag (tag.id)}<option value={tag.id}>{tag.name}</option>{/each}
+		</select>
+		<button formaction="?/tag" class="rounded-md border border-slate-300 bg-white px-3 py-1.5"
+			>Tag</button
+		>
 		<button type="button" onclick={() => (selected = [])} class="text-slate-500 hover:underline"
 			>Clear</button
 		>
@@ -226,6 +247,13 @@
 										>{sourceLabel[t.categories[0].source]}</span
 									>{/if}
 							{/if}
+							{#each t.taxTags as tag (tag.id)}
+								<a
+									href="?tax={tag.id}"
+									class="mt-1 mr-1 inline-block rounded bg-violet-50 px-1.5 py-0.5 text-[11px] text-violet-800 ring-1 ring-violet-200"
+									>Tax: {tag.name}</a
+								>
+							{/each}
 						{/if}
 					</td>
 					<td

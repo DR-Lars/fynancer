@@ -5,13 +5,15 @@ import { listAccounts } from '$lib/server/services/accounts';
 import { listCategories } from '$lib/server/services/categories';
 import { refreshDerived } from '$lib/server/services/categorize';
 import { deleteRule, listRules, previewRule, saveRule } from '$lib/server/services/rules';
+import { listTaxTags } from '$lib/server/services/taxTags';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
-	const [rules, categories, accounts] = await Promise.all([
+	const [rules, categories, accounts, taxTags] = await Promise.all([
 		listRules(db()),
 		listCategories(db()),
-		listAccounts(db())
+		listAccounts(db()),
+		listTaxTags(db())
 	]);
 	const q = url.searchParams;
 	const editId = Number(q.get('edit')) || null;
@@ -31,9 +33,11 @@ export const load: PageServerLoad = async ({ url }) => {
 		rules,
 		categories: categories.filter((c) => c.kind !== 'transfer' || !c.systemKey),
 		accounts: accounts.map((a) => ({ id: a.id, name: a.name })),
+		taxTags: taxTags.map((t) => ({ id: t.id, name: t.name })),
 		editing,
 		prefill,
 		prefillName: q.get('name') ?? '',
+		prefillTaxTagId: Number(q.get('tax')) || null,
 		showForm: !!editing || !!prefill
 	};
 };
@@ -66,7 +70,8 @@ function readRule(form: FormData) {
 	return {
 		id: Number(form.get('id')) || null,
 		name: str('name') ?? '',
-		categoryId: Number(form.get('categoryId')),
+		categoryId: Number(form.get('categoryId')) || null,
+		taxTagId: Number(form.get('taxTagId')) || null,
 		priority: Number(form.get('priority')) || 100,
 		enabled: form.get('enabled') === 'on',
 		conditions
@@ -84,7 +89,8 @@ export const actions: Actions = {
 	save: async ({ request }) => {
 		const rule = readRule(await request.formData());
 		if (!rule.name) return fail(400, { error: 'Give the rule a name.' });
-		if (!rule.categoryId) return fail(400, { error: 'Choose a category.' });
+		if (!rule.categoryId && !rule.taxTagId)
+			return fail(400, { error: 'Choose a category, a tax tag, or both.' });
 		if (!Object.keys(rule.conditions).length)
 			return fail(400, { error: 'Set at least one condition.' });
 		const { id, ...input } = rule;

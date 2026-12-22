@@ -32,8 +32,9 @@
 	{/if}
 </div>
 <p class="mb-6 text-sm text-slate-500">
-	Rules categorise transactions automatically, after transfers are recognised. The first matching
-	rule (lowest priority number) wins. Categories you set by hand are never changed by a rule.
+	Rules categorise transactions automatically, after transfers are recognised, and can add a tax tag
+	for the tax return. The first matching rule (lowest priority number) wins, per category and per
+	tax tag. What you set by hand is never changed by a rule.
 </p>
 
 {#if form && 'error' in form}
@@ -62,11 +63,25 @@
 			</label>
 			<label>
 				<span class="block text-slate-500">Category</span>
-				<select name="categoryId" required class="rounded-md border-slate-300 text-sm">
-					<option value="">Choose…</option>
+				<select name="categoryId" class="rounded-md border-slate-300 text-sm">
+					<option value="">— none —</option>
 					{#each data.categories as cat (cat.id)}
 						<option value={cat.id} selected={data.editing?.categoryId === cat.id}
 							>{cat.label}</option
+						>
+					{/each}
+				</select>
+			</label>
+			<label>
+				<span class="block text-slate-500">Tax tag</span>
+				<select name="taxTagId" class="rounded-md border-slate-300 text-sm">
+					<option value="">— none —</option>
+					{#each data.taxTags as tag (tag.id)}
+						<option
+							value={tag.id}
+							selected={data.editing
+								? data.editing.taxTagId === tag.id
+								: data.prefillTaxTagId === tag.id}>{tag.name}</option
 						>
 					{/each}
 				</select>
@@ -198,7 +213,7 @@
 {:else}
 	<table class="w-full rounded-xl bg-white text-sm">
 		<thead class="text-left text-slate-500">
-			<tr><th class="p-2">#</th><th>Name</th><th>When</th><th>Category</th><th></th></tr>
+			<tr><th class="p-2">#</th><th>Name</th><th>When</th><th>Sets</th><th></th></tr>
 		</thead>
 		<tbody>
 			{#each data.rules as r (r.id)}
@@ -209,7 +224,13 @@
 							(disabled){/if}</td
 					>
 					<td class="text-slate-600">{describe(r.conditions).join(' · ')}</td>
-					<td>{r.categoryName}</td>
+					<td>
+						{r.categoryName ?? ''}
+						{#if r.taxTagName}<span
+								class="ml-1 rounded bg-violet-50 px-1.5 py-0.5 text-xs text-violet-800 ring-1 ring-violet-200"
+								>Tax: {r.taxTagName}</span
+							>{/if}
+					</td>
 					<td class="p-2 text-right whitespace-nowrap">
 						<a href="?edit={r.id}" class="text-xs hover:underline">Edit</a>
 						<form

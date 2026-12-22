@@ -166,6 +166,82 @@
 			</div>
 
 			<div class="rounded-xl border border-slate-200 bg-white p-6 text-sm">
+				<h2 class="mb-1 font-semibold">Tax</h2>
+				<p class="mb-3 text-xs text-slate-500">
+					Tag it for the tax return (gifts, childcare, …). It then shows up in the
+					<a href="/tax?year={t.bookingDate.slice(0, 4)}" class="underline">yearly overview</a>.
+				</p>
+				{#if data.tagged.length}
+					<ul class="mb-3 space-y-2">
+						{#each data.tagged as g (g.taxTagId)}
+							<li
+								class="flex items-start justify-between gap-2 {g.excluded ? 'text-slate-400' : ''}"
+							>
+								<span>
+									<span class={g.excluded ? 'line-through' : 'font-medium'}>{g.name}</span>
+									{#if !g.excluded}<span class="tabular-nums">· {formatCents(g.amountCents)}</span
+										>{/if}
+									<span class="block text-xs text-slate-400">
+										{g.excluded
+											? 'removed by you, rules leave it alone'
+											: g.source === 'rule'
+												? `set by rule ${g.ruleName ?? ''}`
+												: 'set by you'}
+									</span>
+								</span>
+								<span class="flex shrink-0 gap-2 text-xs">
+									{#if g.excluded || g.source !== 'rule'}
+										<form method="POST" action="?/resetTag" use:enhance>
+											<input type="hidden" name="taxTagId" value={g.taxTagId} />
+											<button
+												class="text-slate-500 hover:underline"
+												title="Forget what you set here; a rule may tag it again"
+												>{g.excluded ? 'Undo' : 'Reset'}</button
+											>
+										</form>
+									{/if}
+									{#if !g.excluded}
+										<form method="POST" action="?/untag" use:enhance>
+											<input type="hidden" name="taxTagId" value={g.taxTagId} />
+											<button class="text-red-600 hover:underline">Remove</button>
+										</form>
+									{/if}
+								</span>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if t.status === 'booked'}
+					<form method="POST" action="?/tag" use:enhance class="flex flex-wrap items-end gap-2">
+						<label class="grow">
+							<span class="block text-xs text-slate-500">Tag</span>
+							<select name="taxTagId" class="w-full rounded-md border-slate-300 text-sm">
+								{#each data.taxTags as g (g.id)}<option value={g.id}>{g.name}</option>{/each}
+							</select>
+						</label>
+						<label>
+							<span class="block text-xs text-slate-500">Amount that counts</span>
+							<input
+								name="amount"
+								inputmode="decimal"
+								placeholder={(-t.amountCents / 100).toFixed(2).replace('.', ',')}
+								class="w-28 rounded-md border-slate-300 text-sm"
+							/>
+						</label>
+						<button class="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50"
+							>Tag</button
+						>
+					</form>
+					<p class="mt-1 text-xs text-slate-400">
+						Leave the amount empty to count the whole transaction (a refund counts negative).
+					</p>
+					{#if form && 'tagError' in form}<p class="mt-1 text-xs text-red-700">
+							{form.tagError}
+						</p>{/if}
+				{/if}
+			</div>
+
+			<div class="rounded-xl border border-slate-200 bg-white p-6 text-sm">
 				<h2 class="mb-1 font-semibold">Link to one of your accounts</h2>
 				<p class="mb-3 text-xs text-slate-500">
 					For money into (or out of) an account that isn't imported, like your portfolio or pension

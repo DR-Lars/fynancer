@@ -12,6 +12,7 @@
 		{ href: '/review', label: 'Review' },
 		{ href: '/budgets', label: 'Budgets' },
 		{ href: '/envelopes', label: 'Envelopes' },
+		{ href: '/tax', label: 'Tax' },
 		{ href: '/recurring', label: 'Recurring' },
 		{ href: '/forecast', label: 'Forecast' },
 		{ href: '/net-worth', label: 'Net worth' },
@@ -30,7 +31,7 @@
 <div class="min-h-screen bg-slate-50 text-slate-900">
 	{#if data.authenticated && page.url.pathname !== '/login'}
 		<header class="border-b border-slate-200 bg-white">
-			<nav class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-5 gap-y-2 px-6 py-3">
+			<nav class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-6 py-3">
 				<a href="/" class="text-lg font-semibold">Fynancer</a>
 				{#each links as link (link.href)}
 					<a
