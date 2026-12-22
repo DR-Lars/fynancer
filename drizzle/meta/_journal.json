@@ -50,6 +50,13 @@
       "when": 1797979492512,
       "tag": "0006_tax_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797980290847,
+      "tag": "0007_shared_costs",
+      "breakpoints": true
     }
   ]
 }

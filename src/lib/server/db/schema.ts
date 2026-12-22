@@ -539,3 +539,61 @@ export const transactionTaxTags = pgTable(
 	},
 	(t) => [uniqueIndex('transaction_tax_tags_uq').on(t.transactionId, t.taxTagId)]
 );
+
+// ---------------------------------------------------------------------------
+// Shared costs (3.3)
+// ---------------------------------------------------------------------------
+
+/** People you share costs with. The IBAN lets their repayments be recognised. */
+export const people = pgTable('people', {
+	id: serial('id').primaryKey(),
+	name: text('name').notNull(),
+	iban: text('iban'),
+	note: text('note'),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/**
+ * A cost shared with a person. amount_cents is what they owe you (positive) or you owe them
+ * (negative). Linked to the bank transaction when you paid; without one when they paid
+ * (or it was cash): then date, description and total are filled in by hand.
+ */
+export const sharedCosts = pgTable(
+	'shared_costs',
+	{
+		id: serial('id').primaryKey(),
+		personId: integer('person_id')
+			.notNull()
+			.references(() => people.id, { onDelete: 'cascade' }),
+		transactionId: bigint('transaction_id', { mode: 'number' }).references(() => transactions.id, {
+			onDelete: 'cascade'
+		}),
+		date: date('date').notNull(),
+		description: text('description'),
+		/** The whole cost (positive), for context. */
+		totalCents: bigint('total_cents', { mode: 'number' }),
+		/** Their share as a percentage of the total, when entered that way. */
+		percent: integer('percent'),
+		amountCents: bigint('amount_cents', { mode: 'number' }).notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [uniqueIndex('shared_costs_tx_person_uq').on(t.transactionId, t.personId)]
+);
+
+/**
+ * Money that settles a balance: positive = they paid you, negative = you paid them. Linked
+ * to the bank transaction of the repayment, or without one (cash).
+ */
+export const settlements = pgTable('settlements', {
+	id: serial('id').primaryKey(),
+	personId: integer('person_id')
+		.notNull()
+		.references(() => people.id, { onDelete: 'cascade' }),
+	transactionId: bigint('transaction_id', { mode: 'number' })
+		.unique()
+		.references(() => transactions.id, { onDelete: 'cascade' }),
+	date: date('date').notNull(),
+	amountCents: bigint('amount_cents', { mode: 'number' }).notNull(),
+	note: text('note'),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
