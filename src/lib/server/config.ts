@@ -17,7 +17,13 @@ const schema = z
 		POSTAL_API_KEY: z.string().optional(),
 		MAIL_FROM: z.string().optional(),
 		/** Set to "false" to switch off the hourly job (monthly report, alert emails). */
-		SCHEDULER: z.string().optional()
+		SCHEDULER: z.string().optional(),
+		/** Enable Banking (phase 4): application id and its private key (PEM text or a file). */
+		ENABLE_BANKING_APP_ID: z.string().optional(),
+		ENABLE_BANKING_PRIVATE_KEY: z.string().optional(),
+		ENABLE_BANKING_KEY_FILE: z.string().optional(),
+		/** Only for testing against a stand-in API. */
+		ENABLE_BANKING_API_URL: z.string().url().optional()
 	})
 	.refine((c) => !c.APP_PASSWORD || (c.SESSION_SECRET && c.SESSION_SECRET.length >= 32), {
 		message: 'SESSION_SECRET must be at least 32 characters when APP_PASSWORD is set'

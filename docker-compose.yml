@@ -31,6 +31,12 @@ services:
       POSTAL_API_KEY: ${POSTAL_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-}
       SCHEDULER: ${SCHEDULER:-true}
+      ENABLE_BANKING_APP_ID: ${ENABLE_BANKING_APP_ID:-}
+      ENABLE_BANKING_KEY_FILE: ${ENABLE_BANKING_KEY_FILE:-}
+      ENABLE_BANKING_PRIVATE_KEY: ${ENABLE_BANKING_PRIVATE_KEY:-}
+    # For ENABLE_BANKING_KEY_FILE=/run/secrets/enablebanking.pem:
+    # volumes:
+    #   - ./enablebanking.pem:/run/secrets/enablebanking.pem:ro
     ports:
       - '3000:3000'
 

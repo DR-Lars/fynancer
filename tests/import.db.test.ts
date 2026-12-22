@@ -76,6 +76,15 @@ import {
 } from '../src/lib/server/services/documents';
 import { getReport, generateReport, listReports } from '../src/lib/server/services/report';
 import { runJobs, saveEmailSettings } from '../src/lib/server/services/jobs';
+import { generateKeyPairSync } from 'node:crypto';
+import {
+	completeConnection,
+	consentAlerts,
+	listConnections,
+	startConnection,
+	syncConnection
+} from '../src/lib/server/services/bankSync';
+import { EnableBankingClient } from '../src/lib/server/services/enableBanking';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -812,5 +821,163 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		const run4 = await runJobs(db, now, ctx);
 		expect(run4.alertsEmailed).toBeUndefined();
 		expect(sent).toHaveLength(2);
+	});
+
+	it('syncs a bank through Enable Banking without counting exported rows twice', async () => {
+		const kbc = (await listAccounts(db)).find((a) => a.bank === 'kbc' && a.iban)!;
+		const existing = (await db.execute<{
+			booking_date: string;
+			amount_cents: number;
+			counterparty_iban: string | null;
+		}>(
+			sql`select booking_date::text, amount_cents::int, counterparty_iban from transactions
+				where account_id = ${kbc.id} and status = 'booked' order by booking_date desc, id desc limit 3`
+		)) as unknown as {
+			booking_date: string;
+			amount_cents: number;
+			counterparty_iban: string | null;
+		}[];
+		const latest = existing[0].booking_date;
+		const shift = (d: string, n: number) =>
+			new Date(Date.parse(d + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+		const ebTx = (ref: string, date: string, cents: number, iban: string | null) => ({
+			entry_reference: ref,
+			transaction_amount: { currency: 'EUR', amount: (Math.abs(cents) / 100).toFixed(2) },
+			credit_debit_indicator: cents < 0 ? 'DBIT' : 'CRDT',
+			status: 'BOOK',
+			booking_date: date,
+			creditor_account: cents < 0 && iban ? { iban } : null,
+			debtor_account: cents > 0 && iban ? { iban } : null,
+			creditor: { name: 'X' },
+			debtor: { name: 'Y' },
+			remittance_information: ['synced']
+		});
+		// The same three payments the export already has (the bank reports them a day later),
+		// and two new ones.
+		const bankRows = [
+			...existing.map((e, i) =>
+				ebTx(`OLD${i}`, shift(e.booking_date, 1), e.amount_cents, e.counterparty_iban)
+			),
+			ebTx('NEW1', shift(latest, 1), -4242, 'BE68539007547034'),
+			ebTx('NEW2', shift(latest, 2), 10000, null)
+		];
+
+		const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+		let status = 200;
+		const seen: string[] = [];
+		const fetchImpl = (async (u: string, init: RequestInit) => {
+			const path = u.replace('https://eb.test', '');
+			seen.push(`${init.method} ${path}`);
+			const json = (b: unknown) => new Response(JSON.stringify(b), { status });
+			if (status !== 200) return json({ error: 'EXPIRED_SESSION', message: 'gone' });
+			if (path === '/auth') return json({ url: 'https://bank.test/consent' });
+			if (path === '/sessions')
+				return json({
+					session_id: `s-${seen.length}`,
+					accounts: [
+						{ uid: `u-${seen.length}`, account_id: { iban: kbc.iban }, name: 'Zichtrekening' }
+					],
+					access: { valid_until: new Date(Date.now() + 5 * 86_400_000).toISOString() }
+				});
+			if (path.includes('/transactions')) return json({ transactions: bankRows });
+			if (path.includes('/balances'))
+				return json({
+					balances: [
+						{
+							balance_type: 'CLBD',
+							balance_amount: { currency: 'EUR', amount: '1234.56' },
+							reference_date: shift(latest, 2)
+						}
+					]
+				});
+			return new Response('{}', { status: 404 });
+		}) as unknown as typeof fetch;
+		const client = new EnableBankingClient(
+			{
+				appId: 'app',
+				privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+				apiUrl: 'https://eb.test'
+			},
+			fetchImpl
+		);
+
+		// Connect: consent screen, then the bank sends us back.
+		const url = await startConnection(
+			db,
+			client,
+			{ name: 'KBC', country: 'BE' },
+			'https://fyn.test/sync/callback'
+		);
+		expect(url).toBe('https://bank.test/consent');
+		const [{ state }] = (await db.execute<{ state: string }>(
+			sql`select state from bank_connections where status = 'pending'`
+		)) as unknown as { state: string }[];
+		const done = await completeConnection(db, client, { code: 'c1', state });
+		expect(done.accounts).toEqual([{ accountId: kbc.id, name: kbc.name, created: false }]);
+		await expect(completeConnection(db, client, { code: 'c1', state })).rejects.toThrow(/expired/);
+
+		// First sync: only the two new payments are added; the others are recognised.
+		const before = (await listTransactions(db, { accountId: kbc.id, pageSize: 1 })).total;
+		const r1 = await syncConnection(db, client, done.connectionId);
+		expect(r1[0]).toMatchObject({ fetched: 5, inserted: 2, duplicates: 3, balance: true });
+		expect((await listTransactions(db, { accountId: kbc.id, pageSize: 1 })).total).toBe(before + 2);
+		expect(seen.some((s) => s.includes(`date_from=${shift(latest, -7)}`))).toBe(true);
+		const [twins] = (await db.execute<{ n: number }>(
+			sql`select count(*)::int as n from transactions where account_id = ${kbc.id} and twin_hash like 'eb:%'`
+		)) as unknown as { n: number }[];
+		expect(twins.n).toBe(3);
+
+		// Again: nothing new, no empty batch.
+		const batches = async () =>
+			(
+				(await db.execute<{ n: number }>(
+					sql`select count(*)::int as n from import_batches where filename like 'Bank sync%'`
+				)) as unknown as { n: number }[]
+			)[0].n;
+		expect(await batches()).toBe(1);
+		const r2 = await syncConnection(db, client, done.connectionId);
+		expect(r2[0].inserted).toBe(0);
+		expect(await batches()).toBe(1);
+		const bal = await currentBalances(db);
+		expect(bal.get(kbc.id)).toMatchObject({ cents: 123456, estimated: false });
+
+		// 4.3: five days left → a warning alert that goes out with the alert email.
+		expect((await consentAlerts(db)).map((a) => [a.severity, a.title])).toEqual([
+			['warning', 'KBC sync ends in 4 days']
+		]);
+		await refreshDerived(db);
+		expect((await listAlerts(db)).some((a) => a.type === 'consent_expiring')).toBe(true);
+
+		// The bank ends the consent: sync stops and the alert turns critical.
+		status = 401;
+		await expect(syncConnection(db, client, done.connectionId)).rejects.toThrow(/gone/);
+		expect((await listConnections(db))[0].status).toBe('expired');
+		expect((await consentAlerts(db))[0]).toMatchObject({
+			severity: 'critical',
+			title: 'KBC sync has stopped'
+		});
+
+		// Renewing replaces the old connection and keeps where syncing got to.
+		status = 200;
+		await startConnection(
+			db,
+			client,
+			{ name: 'KBC', country: 'BE' },
+			'https://fyn.test/sync/callback'
+		);
+		const [{ state: s2 }] = (await db.execute<{ state: string }>(
+			sql`select state from bank_connections where status = 'pending'`
+		)) as unknown as { state: string }[];
+		await completeConnection(db, client, { code: 'c2', state: s2 });
+		const conns = await listConnections(db);
+		expect(conns).toHaveLength(1);
+		expect(conns[0]).toMatchObject({ status: 'active' });
+		expect(conns[0].accounts[0].syncedUntil).toBe(shift(latest, 2));
+
+		// Clean up so the other tests' figures are unaffected.
+		await db.execute(sql`delete from import_batches where filename like 'Bank sync%'`);
+		await db.execute(sql`update transactions set twin_hash = null`);
+		await db.execute(sql`delete from bank_connections`);
+		await refreshDerived(db);
 	});
 });

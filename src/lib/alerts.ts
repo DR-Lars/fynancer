@@ -11,7 +11,8 @@ export type AlertType =
 	| 'long_term_spent'
 	| 'below_target'
 	| 'over_budget'
-	| 'pension_behind';
+	| 'pension_behind'
+	| 'consent_expiring';
 
 export const ALERT_TYPE_LABELS: Record<AlertType, string> = {
 	large_amount: 'Unusually large',
@@ -24,5 +25,6 @@ export const ALERT_TYPE_LABELS: Record<AlertType, string> = {
 	long_term_spent: 'Long-term savings used',
 	below_target: 'Below target',
 	over_budget: 'Over budget',
-	pension_behind: 'Pension savings behind'
+	pension_behind: 'Pension savings behind',
+	consent_expiring: 'Bank sync consent'
 };

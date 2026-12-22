@@ -12,6 +12,10 @@ import {
 import { renderAlertsEmail, renderReportEmail } from './reportEmail';
 import { MailError, mailConfigured, sendMail, type MailConfig } from './mail';
 import { getSettings, saveSettings } from './settings';
+import { syncDue } from './bankSync';
+import { refreshDerived } from './categorize';
+import { refreshAlerts } from './alerts';
+import type { EnableBankingClient } from './enableBanking';
 
 export interface EmailSettings {
 	/** Recipient(s), comma separated. */
@@ -50,6 +54,8 @@ export interface JobContext {
 	mail: MailConfig;
 	appUrl?: string | null;
 	fetchImpl?: typeof fetch;
+	/** Set when Enable Banking is configured: bank sync runs first. */
+	bankClient?: EnableBankingClient | null;
 }
 
 /** Emails the report of a month (made first if needed). Records the result on the report. */
@@ -69,6 +75,8 @@ export const reportMonthFor = (now: Date) => addMonths(now.toISOString().slice(0
 
 /**
  * One run of the hourly job:
+ * 0. Bank sync (phase 4): each active connection once a day; then the derived data is
+ *    refreshed, which also updates the consent reminders.
  * 1. Monthly report for last month, once: as soon as the imported data reaches the end of
  *    that month, or from the 15th anyway (exports may never cover the last days). Emailed
  *    when switched on.
@@ -81,7 +89,20 @@ export async function runJobs(db: Db, now: Date, ctx: JobContext) {
 		reportEmailError?: string;
 		alertsEmailed?: number;
 		alertsError?: string;
+		synced?: number;
+		syncedRows?: number;
+		syncErrors?: string[];
 	} = {};
+
+	if (ctx.bankClient) {
+		const r = await syncDue(db, ctx.bankClient, now);
+		out.synced = r.synced;
+		out.syncedRows = r.inserted;
+		if (r.errors.length) out.syncErrors = r.errors;
+		if (r.inserted > 0) await refreshDerived(db);
+		else await refreshAlerts(db);
+	}
+
 	const settings = await emailSettings(db);
 	const canMail = mailConfigured(ctx.mail) && !!settings.to;
 

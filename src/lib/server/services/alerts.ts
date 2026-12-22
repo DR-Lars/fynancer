@@ -20,6 +20,7 @@ import { isTransferSql } from './transactions';
 import { accountEnvelopes, pensionYears } from './savings';
 import { budgetMonth } from './budgets';
 import { getSettings, saveSettings } from './settings';
+import { consentAlerts } from './bankSync';
 
 const SETTINGS_KEY = 'alerts';
 
@@ -166,10 +167,8 @@ export async function refreshAlerts(db: Db): Promise<number> {
 	const [end] = await db
 		.select({ d: sql<string | null>`max(${transactions.bookingDate})::text` })
 		.from(transactions);
-	if (!end?.d) {
-		await db.delete(alerts);
-		return 0;
-	}
+	// Without data only the bank sync reminders remain.
+	if (!end?.d) return saveAlerts(db, await consentAlerts(db));
 	const dataEnd = end.d;
 	const since = addDays(dataEnd, -s.lookbackDays);
 
@@ -218,10 +217,15 @@ export async function refreshAlerts(db: Db): Promise<number> {
 
 	const found = [
 		...detectAlerts(txs, series, dataEnd, s),
-		...(await savingsAndBudgetAlerts(db, dataEnd, since))
+		...(await savingsAndBudgetAlerts(db, dataEnd, since)),
+		...(await consentAlerts(db))
 	];
-	const byKey = new Map(found.map((a) => [a.key, a]));
+	return saveAlerts(db, found);
+}
 
+/** Replaces the stored alerts by `found`, keeping status (seen, dismissed) per key. */
+async function saveAlerts(db: Db, found: DetectedAlert[]): Promise<number> {
+	const byKey = new Map(found.map((a) => [a.key, a]));
 	await db.transaction(async (tx) => {
 		const keys = [...byKey.keys()];
 		if (keys.length) await tx.delete(alerts).where(notInArray(alerts.key, keys));
