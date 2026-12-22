@@ -225,9 +225,9 @@ export const rules = pgTable('rules', {
 	priority: integer('priority').notNull().default(100),
 	enabled: boolean('enabled').notNull().default(true),
 	conditions: jsonb('conditions').$type<RuleConditions>().notNull(),
-	categoryId: integer('category_id')
-		.notNull()
-		.references(() => categories.id, { onDelete: 'cascade' }),
+	/** What the rule sets: a category, a tax tag (3.2), or both. At least one. */
+	categoryId: integer('category_id').references(() => categories.id, { onDelete: 'cascade' }),
+	taxTagId: integer('tax_tag_id').references(() => taxTags.id, { onDelete: 'set null' }),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -489,4 +489,53 @@ export const alerts = pgTable(
 		firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(t) => [index('alerts_date_idx').on(t.date)]
+);
+
+// ---------------------------------------------------------------------------
+// Tax tags (3.2)
+// ---------------------------------------------------------------------------
+
+/**
+ * Tags for the tax return (gifts, childcare, …). Built-in ones have a system key; their
+ * values (rate, minimum, maximum, code) are editable because they change over the years.
+ */
+export const taxTags = pgTable('tax_tags', {
+	id: serial('id').primaryKey(),
+	systemKey: text('system_key').unique(),
+	name: text('name').notNull(),
+	description: text('description'),
+	/** Tax reduction in percent of the eligible amount (e.g. 30 for gifts). Empty = no estimate. */
+	ratePct: integer('rate_pct'),
+	/** Only counterparties that received at least this much in the year count (gifts: €40). */
+	minPerCounterpartyCents: bigint('min_per_counterparty_cents', { mode: 'number' }),
+	/** Eligible amount per year is capped at this. */
+	yearlyCapCents: bigint('yearly_cap_cents', { mode: 'number' }),
+	/** Code in the tax return, e.g. 1394. */
+	taxCode: text('tax_code'),
+	sortOrder: integer('sort_order').notNull().default(100),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/**
+ * Tax tag per transaction. amount_cents is what counts for the tag: by default the payment
+ * (positive), a refund counts negative. A manual row always wins over rules; a manual row
+ * with excluded = true keeps a rule from tagging that transaction again.
+ */
+export const transactionTaxTags = pgTable(
+	'transaction_tax_tags',
+	{
+		id: bigserial('id', { mode: 'number' }).primaryKey(),
+		transactionId: bigint('transaction_id', { mode: 'number' })
+			.notNull()
+			.references(() => transactions.id, { onDelete: 'cascade' }),
+		taxTagId: integer('tax_tag_id')
+			.notNull()
+			.references(() => taxTags.id, { onDelete: 'cascade' }),
+		amountCents: bigint('amount_cents', { mode: 'number' }).notNull(),
+		source: assignmentSource('source').notNull(),
+		ruleId: integer('rule_id').references(() => rules.id, { onDelete: 'cascade' }),
+		excluded: boolean('excluded').notNull().default(false),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [uniqueIndex('transaction_tax_tags_uq').on(t.transactionId, t.taxTagId)]
 );
