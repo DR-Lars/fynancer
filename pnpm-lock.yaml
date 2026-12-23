@@ -52,7 +52,7 @@ importers:
         specifier: ^0.5.15
         version: 0.5.20(tailwindcss@4.3.5)
       '@tailwindcss/vite':
-        specifier: ^4.0.0
+        specifier: ^4.3.5
         version: 4.3.5(vite@7.3.8(@types/node@24.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16))
       '@types/node':
         specifier: ^24.5.1
