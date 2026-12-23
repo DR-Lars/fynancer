@@ -2,11 +2,14 @@
  * Learning from your corrections (2.2): suggest a category for an uncategorised transaction
  * from the transactions you categorised by hand that look most like it.
  *
- * Pure k-nearest-neighbours scoring, no database and no model. With a local AI model (5.x),
- * the text similarity can be replaced by embeddings without changing the callers.
+ * Pure k-nearest-neighbours scoring, no database and no model. With embeddings (5.4), the
+ * text part also uses the cosine similarity of the two texts' embeddings: then "Delhaize
+ * Gent" and "AD Delhaize Brugge" or "Colruyt" and "Okay" can match without shared words.
  */
 
 export interface Example {
+	/** Transaction id; needed to look up embedding similarity. */
+	id?: number;
 	categoryId: number;
 	amountCents: number;
 	counterpartyIban: string | null;
@@ -91,6 +94,19 @@ function amountCloseness(a: number, b: number): number {
 interface Prepared extends Example {
 	nameTokens: Set<string>;
 	descTokens: Set<string>;
+	/** For a candidate: cosine similarity to its nearest examples by embedding, by example id. */
+	embedSim?: Map<number, number>;
+}
+
+/** Cosine similarity at or below this counts as unrelated text… */
+export const EMBED_FLOOR = 0.55;
+/** …and at or above this as the same text. */
+export const EMBED_FULL = 0.9;
+
+/** Embedding cosine similarity → 0–1 text similarity. */
+export function embedText(cos: number | undefined): number {
+	if (cos === undefined) return 0;
+	return Math.min(1, Math.max(0, (cos - EMBED_FLOOR) / (EMBED_FULL - EMBED_FLOOR)));
 }
 
 export function prepare<T extends Example>(e: T): T & Prepared {
@@ -101,7 +117,11 @@ export function prepare<T extends Example>(e: T): T & Prepared {
 export function similarity(a: Prepared, b: Prepared): { score: number; sameIban: boolean } {
 	if (Math.sign(a.amountCents) !== Math.sign(b.amountCents)) return { score: 0, sameIban: false };
 	const amount = amountCloseness(a.amountCents, b.amountCents);
-	const text = Math.max(jaccard(a.nameTokens, b.nameTokens), jaccard(a.descTokens, b.descTokens));
+	const text = Math.max(
+		jaccard(a.nameTokens, b.nameTokens),
+		jaccard(a.descTokens, b.descTokens),
+		b.id !== undefined ? embedText(a.embedSim?.get(b.id)) : 0
+	);
 	if (a.counterpartyIban && a.counterpartyIban === b.counterpartyIban) {
 		return { score: 0.75 + 0.15 * amount + 0.1 * text, sameIban: true };
 	}
@@ -143,8 +163,15 @@ export function suggestCategory(
 	const [winner, w] = [...weight].sort((a, b) => b[1] - a[1])[0];
 	const confidence = (w / total) * best.get(winner)!;
 	const n = count.get(winner)!;
+	const viaEmbedding = scored.some(
+		(x) =>
+			x.e.categoryId === winner &&
+			x.e.id !== undefined &&
+			embedText(candidate.embedSim?.get(x.e.id)) > 0 &&
+			!x.sameIban
+	);
 	const basis = iban.get(winner)
 		? `same counterparty as ${iban.get(winner)} transaction${iban.get(winner)! > 1 ? 's' : ''} you put in ${categoryName(winner)}`
-		: `looks like ${n} transaction${n > 1 ? 's' : ''} you put in ${categoryName(winner)}`;
+		: `${viaEmbedding ? 'reads like' : 'looks like'} ${n} transaction${n > 1 ? 's' : ''} you put in ${categoryName(winner)}`;
 	return { categoryId: winner, confidence: Math.round(confidence * 100) / 100, support: n, basis };
 }

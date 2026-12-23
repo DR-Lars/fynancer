@@ -100,3 +100,34 @@ describe('renderMarkdown', () => {
 		expect(html).toContain('<a href="/budgets">ok</a>');
 	});
 });
+
+import { parsePicks, AI_MAX_CONFIDENCE } from '../src/lib/server/ai/categorize';
+import { embeddingText } from '../src/lib/server/ai/embeddings';
+import { embedText, EMBED_FLOOR, EMBED_FULL } from '../src/lib/server/services/similarity';
+
+describe('AI categorisation helpers', () => {
+	it('reads the JSON answer, fenced or not, and caps confidence', () => {
+		const picks = parsePicks(
+			'Sure!\n```json\n[{"id": 1, "categoryId": 5, "confidence": 0.95, "reason": "shop"}, {"id": "2", "categoryId": null}]\n```'
+		);
+		expect(picks).toEqual([
+			{ id: 1, categoryId: 5, confidence: AI_MAX_CONFIDENCE, reason: 'shop' },
+			{ id: 2, categoryId: null, confidence: 0, reason: null }
+		]);
+		expect(() => parsePicks('no idea')).toThrow(/JSON/);
+	});
+
+	it('builds the embedded text and maps cosine to text similarity', () => {
+		expect(
+			embeddingText({
+				counterpartyName: ' Delhaize  ',
+				description: null,
+				transactionType: 'Kaartbetaling'
+			})
+		).toBe('Delhaize | Kaartbetaling');
+		expect(embedText(undefined)).toBe(0);
+		expect(embedText(EMBED_FLOOR)).toBe(0);
+		expect(embedText(EMBED_FULL)).toBe(1);
+		expect(embedText((EMBED_FLOOR + EMBED_FULL) / 2)).toBeCloseTo(0.5);
+	});
+});

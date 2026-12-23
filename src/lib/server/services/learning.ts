@@ -1,8 +1,9 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { categories, transactionCategories, transactions } from '../db/schema';
+import { aiSuggestions, categories, transactionCategories, transactions } from '../db/schema';
 import { AUTO_APPLY, prepare, SUGGEST, suggestCategory, type Example } from './similarity';
 import { TX_ID } from './transactions';
+import { embeddingNeighbours } from '../ai/embeddings';
 
 const fields = {
 	id: transactions.id,
@@ -33,8 +34,9 @@ async function loadExamples(db: Db) {
 	return rows.map((r) => prepare(r as typeof r & Example));
 }
 
-/** Booked transactions without any category. */
+/** Booked transactions without any category, with their embedding neighbours (5.4). */
 async function loadUncategorised(db: Db) {
+	const neighbours = await embeddingNeighbours(db);
 	const rows = await db
 		.select(fields)
 		.from(transactions)
@@ -44,7 +46,10 @@ async function loadUncategorised(db: Db) {
 				sql`not exists (select 1 from transaction_categories tc where tc.transaction_id = ${TX_ID})`
 			)
 		);
-	return rows.map((r) => prepare({ ...r, categoryId: 0 }));
+	return rows.map((r) => ({
+		...prepare({ ...r, categoryId: 0 }),
+		embedSim: neighbours.get(r.id)
+	}));
 }
 
 async function categoryNames(db: Db) {
@@ -92,6 +97,32 @@ export async function applySimilarity(db: Db): Promise<number> {
 	return values.length;
 }
 
+/** Uncategorised transactions your corrections can't place (no suggestion ≥ SUGGEST). */
+export async function unplacedTransactions(db: Db) {
+	const examples = await loadExamples(db);
+	const out = [];
+	for (const c of await loadUncategorised(db)) {
+		const s = examples.length ? suggestCategory(c, examples) : null;
+		if (!s || s.confidence < SUGGEST) out.push(c);
+	}
+	return out;
+}
+
+/** AI suggestions (5.4) by transaction id, for the review queue. */
+async function aiSuggestionMap(db: Db) {
+	const rows = await db
+		.select({
+			id: aiSuggestions.transactionId,
+			categoryId: aiSuggestions.categoryId,
+			confidence: aiSuggestions.confidence,
+			reason: aiSuggestions.reason,
+			model: aiSuggestions.model
+		})
+		.from(aiSuggestions)
+		.where(sql`${aiSuggestions.categoryId} is not null`);
+	return new Map(rows.map((r) => [r.id, r]));
+}
+
 export interface ReviewItem {
 	id: number;
 	accountId: number;
@@ -117,6 +148,7 @@ export async function reviewQueue(
 ): Promise<{ suggested: ReviewItem[]; applied: ReviewItem[]; withoutSuggestion: number }> {
 	const examples = await loadExamples(db);
 	const name = await categoryNames(db);
+	const ai = await aiSuggestionMap(db);
 	const suggested: ReviewItem[] = [];
 	let withoutSuggestion = 0;
 	for (const c of await loadUncategorised(db)) {
@@ -130,6 +162,20 @@ export async function reviewQueue(
 						label: name(s.categoryId),
 						confidence: s.confidence,
 						basis: s.basis
+					},
+					false
+				)
+			);
+		} else if (ai.get(c.id) && ai.get(c.id)!.confidence >= SUGGEST) {
+			const a = ai.get(c.id)!;
+			suggested.push(
+				toItem(
+					c,
+					{
+						categoryId: a.categoryId!,
+						label: name(a.categoryId!),
+						confidence: Math.round(a.confidence * 100) / 100,
+						basis: `AI (${a.model})${a.reason ? `: ${a.reason}` : ''}`
 					},
 					false
 				)

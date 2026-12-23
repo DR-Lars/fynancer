@@ -16,6 +16,9 @@ import { syncDue } from './bankSync';
 import { refreshDerived } from './categorize';
 import { refreshAlerts } from './alerts';
 import type { EnableBankingClient } from './enableBanking';
+import type { LlmConfig } from '../ai/llm';
+import { embedTransactions } from '../ai/embeddings';
+import { suggestWithLlm } from '../ai/categorize';
 
 export interface EmailSettings {
 	/** Recipient(s), comma separated. */
@@ -56,6 +59,8 @@ export interface JobContext {
 	fetchImpl?: typeof fetch;
 	/** Set when Enable Banking is configured: bank sync runs first. */
 	bankClient?: EnableBankingClient | null;
+	/** Set when a local model is configured: embeddings and AI suggestions (5.4). */
+	llm?: LlmConfig | null;
 }
 
 /** Emails the report of a month (made first if needed). Records the result on the report. */
@@ -77,6 +82,8 @@ export const reportMonthFor = (now: Date) => addMonths(now.toISOString().slice(0
  * One run of the hourly job:
  * 0. Bank sync (phase 4): each active connection once a day; then the derived data is
  *    refreshed, which also updates the consent reminders.
+ * 0b. Local AI (5.4): embeddings for new transactions (then a refresh, so the learning uses
+ *    them) and AI category suggestions for what nothing else could place.
  * 1. Monthly report for last month, once: as soon as the imported data reaches the end of
  *    that month, or from the 15th anyway (exports may never cover the last days). Emailed
  *    when switched on.
@@ -92,16 +99,37 @@ export async function runJobs(db: Db, now: Date, ctx: JobContext) {
 		synced?: number;
 		syncedRows?: number;
 		syncErrors?: string[];
+		embedded?: number;
+		aiSuggested?: number;
+		aiError?: string;
 	} = {};
 
+	let refresh = false;
 	if (ctx.bankClient) {
 		const r = await syncDue(db, ctx.bankClient, now);
 		out.synced = r.synced;
 		out.syncedRows = r.inserted;
 		if (r.errors.length) out.syncErrors = r.errors;
-		if (r.inserted > 0) await refreshDerived(db);
+		if (r.inserted > 0) refresh = true;
 		else await refreshAlerts(db);
 	}
+	if (ctx.llm?.baseUrl) {
+		try {
+			if (ctx.llm.embedModel) {
+				out.embedded = await embedTransactions(db, ctx.llm, { fetchImpl: ctx.fetchImpl });
+				if (out.embedded > 0) refresh = true;
+			}
+			if (refresh) {
+				await refreshDerived(db);
+				refresh = false;
+			}
+			if (ctx.llm.model)
+				out.aiSuggested = await suggestWithLlm(db, ctx.llm, { fetchImpl: ctx.fetchImpl });
+		} catch (e) {
+			out.aiError = (e as Error).message;
+		}
+	}
+	if (refresh) await refreshDerived(db);
 
 	const settings = await emailSettings(db);
 	const canMail = mailConfigured(ctx.mail) && !!settings.to;

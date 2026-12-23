@@ -10,6 +10,7 @@
 		async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) =>
 			update({ reset: false });
 	const pct = (x: number) => `${Math.round(x * 100)}%`;
+	let aiBusy = $state(false);
 </script>
 
 <svelte:head><title>Review · Fynancer</title></svelte:head>
@@ -22,6 +23,40 @@
 		data.thresholds.suggest
 	)} it's suggested here. Every choice you make here teaches the next suggestions.
 </p>
+
+{#if data.ai.chat || data.ai.embed}
+	<form
+		method="POST"
+		action="?/ai"
+		use:enhance={() => {
+			aiBusy = true;
+			return async ({ update }) => {
+				await update();
+				aiBusy = false;
+			};
+		}}
+		class="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-sm"
+	>
+		<span class="text-slate-600">
+			Local AI: {[
+				data.ai.embed && `embeddings with ${data.ai.embed}`,
+				data.ai.chat && `suggestions from ${data.ai.chat}`
+			]
+				.filter(Boolean)
+				.join(', ')}. Runs every hour by itself; AI suggestions are never applied without you.
+		</span>
+		<button
+			class="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-50"
+			disabled={aiBusy}>{aiBusy ? 'Working…' : 'Run now'}</button
+		>
+		{#if form && 'ai' in form && form.ai}
+			<span class="text-emerald-700"
+				>{form.ai.embedded} embedded, {form.ai.suggested} new AI suggestions.</span
+			>
+		{/if}
+		{#if form && 'error' in form}<span class="text-red-700">{form.error}</span>{/if}
+	</form>
+{/if}
 
 {#if form && 'accepted' in form}
 	<p class="mb-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">

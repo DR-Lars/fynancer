@@ -87,6 +87,8 @@ import {
 import { EnableBankingClient } from '../src/lib/server/services/enableBanking';
 import { callTool, TOOLS, inputSchema } from '../src/lib/server/ai/tools';
 import { getChat, runChat, type ChatEvent } from '../src/lib/server/ai/chat';
+import { embedTransactions } from '../src/lib/server/ai/embeddings';
+import { suggestWithLlm } from '../src/lib/server/ai/categorize';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -1081,5 +1083,77 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		const c = await getChat(db, id);
 		expect(c!.chat.title).toBe('How much pension savings this year?');
 		expect(c!.messages.filter((m) => m.role === 'tool' && m.isError)).toHaveLength(2);
+	});
+
+	it('uses embeddings to place look-alikes and the model for the rest', async () => {
+		const cats = await listCategories(db);
+		const leisure = cats.find((c) => c.label === 'Leisure')!;
+		const [ref] = (await db.execute<{ account_id: number; batch_id: number }>(
+			sql`select account_id, batch_id from transactions order by id limit 1`
+		)) as unknown as { account_id: number; batch_id: number }[];
+		const ins = async (name: string, desc: string, cents: number) =>
+			(
+				(await db.execute<{ id: number }>(sql`
+					insert into transactions (account_id, batch_id, booking_date, amount_cents, currency, counterparty_name, description, dedup_hash)
+					values (${ref.account_id}, ${ref.batch_id}, '2026-12-01', ${cents}, 'EUR', ${name}, ${desc}, ${'test:' + name})
+					returning id`)) as unknown as { id: number }[]
+			)[0].id;
+		const known = await ins('Sportoase', 'beurtenkaart', -4000);
+		const unknown = await ins('Zwembad Lotto Arena', 'abonnement', -4500);
+		await setCategory(db, [known], leisure.id);
+
+		// A stand-in model: the two swimming texts mean the same, everything else is unrelated.
+		const embedFetch = (async (_u: string, init: RequestInit) => {
+			const { input } = JSON.parse(String(init.body)) as { input: string[] };
+			return Response.json({
+				data: input.map((t, index) => ({
+					index,
+					embedding: /Sportoase|Zwembad/.test(t) ? [1, 0, 0] : [0, 1, 0]
+				}))
+			});
+		}) as unknown as typeof fetch;
+		const cfg = { baseUrl: 'http://llm.test/v1', model: 'm', embedModel: 'e' };
+		expect(await embedTransactions(db, cfg, { fetchImpl: embedFetch })).toBeGreaterThan(100);
+		expect(await embedTransactions(db, cfg, { fetchImpl: embedFetch })).toBe(0);
+		await refreshDerived(db);
+		const t = await getTransaction(db, unknown);
+		expect(t!.categories).toMatchObject([{ id: leisure.id, source: 'similarity' }]);
+
+		// The model as last resort: suggestions only, with the right direction.
+		const groceries = cats.find((c) => /Groceries/.test(c.label))!;
+		const salary = cats.find((c) => /Salary/.test(c.label))!;
+		const chatFetch = (async (_u: string, init: RequestInit) => {
+			const prompt = JSON.parse(String(init.body)).messages[0].content as string;
+			const ids = [...prompt.matchAll(/^(\d+) \| \S+ \| (-?[\d.]+)/gm)].map((m) => ({
+				id: Number(m[1]),
+				out: Number(m[2]) < 0
+			}));
+			const answer = ids.map((x, i) => ({
+				id: x.id,
+				categoryId: i === 0 ? salary.id : groceries.id, // the first one is wrong on purpose
+				confidence: 0.9,
+				reason: 'test'
+			}));
+			return new Response(
+				`data: ${JSON.stringify({ choices: [{ delta: { content: JSON.stringify(answer) } }] })}\n\n`
+			);
+		}) as unknown as typeof fetch;
+		const made = await suggestWithLlm(db, cfg, { fetchImpl: chatFetch, limit: 10, batch: 5 });
+		expect(made).toBeGreaterThan(0);
+		expect(made).toBeLessThan(10);
+		expect(await suggestWithLlm(db, cfg, { fetchImpl: chatFetch, limit: 10 })).toBeLessThanOrEqual(
+			10
+		);
+		const q = await reviewQueue(db);
+		const aiItems = q.suggested.filter((x) => x.suggestion!.basis.startsWith('AI (m)'));
+		expect(aiItems.length).toBeGreaterThan(0);
+		expect(aiItems.every((x) => x.suggestion!.confidence <= 0.7)).toBe(true);
+		expect(
+			aiItems.every((x) => x.amountCents < 0 || x.suggestion!.categoryId !== groceries.id)
+		).toBe(true);
+
+		await db.execute(sql`delete from transactions where dedup_hash like 'test:%'`);
+		await db.execute(sql`delete from ai_suggestions`);
+		await refreshDerived(db);
 	});
 });

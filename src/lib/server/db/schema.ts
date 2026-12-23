@@ -28,6 +28,15 @@ const bytea = customType<{ data: Buffer; driverData: Buffer }>({
 	}
 });
 
+/** pgvector without a fixed size: the size depends on the embedding model (5.4). */
+const vector = customType<{ data: number[]; driverData: string }>({
+	dataType() {
+		return 'vector';
+	},
+	toDriver: (v) => `[${v.join(',')}]`,
+	fromDriver: (v) => JSON.parse(v)
+});
+
 export const accountType = pgEnum('account_type', [
 	'checking',
 	'savings',
@@ -747,3 +756,36 @@ export const chatMessages = pgTable(
 	},
 	(t) => [index('chat_messages_chat_idx').on(t.chatId, t.id)]
 );
+
+// ---------------------------------------------------------------------------
+// Embeddings and AI category suggestions (phase 5.4)
+// ---------------------------------------------------------------------------
+
+/** One embedding per transaction text (counterparty, description, type) and model. */
+export const transactionEmbeddings = pgTable('transaction_embeddings', {
+	transactionId: bigint('transaction_id', { mode: 'number' })
+		.primaryKey()
+		.references(() => transactions.id, { onDelete: 'cascade' }),
+	model: text('model').notNull(),
+	/** Hash of the text that was embedded: a changed text gets a new embedding. */
+	textHash: text('text_hash').notNull(),
+	embedding: vector('embedding').notNull(),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/**
+ * A category the language model suggests for a transaction nothing else could place. Never
+ * applied by itself: shown in the review queue. Kept per text so it isn't asked again.
+ */
+export const aiSuggestions = pgTable('ai_suggestions', {
+	transactionId: bigint('transaction_id', { mode: 'number' })
+		.primaryKey()
+		.references(() => transactions.id, { onDelete: 'cascade' }),
+	/** null = the model didn't know. */
+	categoryId: integer('category_id').references(() => categories.id, { onDelete: 'cascade' }),
+	confidence: real('confidence').notNull(),
+	reason: text('reason'),
+	model: text('model').notNull(),
+	textHash: text('text_hash').notNull(),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
