@@ -131,3 +131,14 @@ describe('AI categorisation helpers', () => {
 		expect(embedText((EMBED_FLOOR + EMBED_FULL) / 2)).toBeCloseTo(0.5);
 	});
 });
+
+describe('unreachable model server', () => {
+	it('names the real reason', async () => {
+		const refused = (async () => {
+			throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+		}) as unknown as typeof fetch;
+		await expect(embed(cfg, ['a'], refused)).rejects.toThrow(
+			/http:\/\/llm.test\/v1 cannot be reached: ECONNREFUSED \(nothing listens there/
+		);
+	});
+});

@@ -43,6 +43,19 @@ const headers = (c: LlmConfig) => ({
 
 const url = (c: LlmConfig, path: string) => c.baseUrl!.replace(/\/+$/, '') + path;
 
+/** Node's fetch only says "fetch failed": the real reason (ENOTFOUND, ECONNREFUSED…) is the cause. */
+export function unreachable(c: LlmConfig, e: unknown): LlmError {
+	const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+	const why = cause?.code ?? cause?.message ?? (e as Error).message;
+	const hint =
+		cause?.code === 'ENOTFOUND' || cause?.code === 'EAI_AGAIN'
+			? ' (the host name does not resolve from here; try its IP address)'
+			: cause?.code === 'ECONNREFUSED'
+				? ' (nothing listens there; is Ollama started with OLLAMA_HOST=0.0.0.0?)'
+				: '';
+	return new LlmError(`The model server at ${c.baseUrl} cannot be reached: ${why}${hint}`);
+}
+
 /** Removes <think>…</think> blocks some models put in their answer. */
 export function stripThinking(text: string): string {
 	return text.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trimStart();
@@ -86,7 +99,7 @@ export async function chatCompletion(
 		});
 	} catch (e) {
 		if ((e as Error).name === 'AbortError') throw e;
-		throw new LlmError(`The model server cannot be reached: ${(e as Error).message}`);
+		throw unreachable(c, e);
 	}
 	await check(res);
 	if (!res.body) throw new LlmError('The model server sent no answer.');
@@ -176,7 +189,7 @@ export async function embed(
 			body: JSON.stringify({ model: c.embedModel, input: texts })
 		});
 	} catch (e) {
-		throw new LlmError(`The model server cannot be reached: ${(e as Error).message}`);
+		throw unreachable(c, e);
 	}
 	await check(res);
 	const body = (await res.json()) as { data: { index: number; embedding: number[] }[] };
