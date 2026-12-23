@@ -5,6 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "vite dev",
+		"dev:https": "DEV_HTTPS=true vite dev",
 		"build": "vite build",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
@@ -27,6 +28,7 @@
 		"@tailwindcss/typography": "^0.5.15",
 		"@tailwindcss/vite": "^4.0.0",
 		"@types/node": "^24.5.1",
+		"@vitejs/plugin-basic-ssl": "^2.3.0",
 		"drizzle-kit": "^0.31.11",
 		"prettier": "^3.4.2",
 		"prettier-plugin-svelte": "^3.3.3",
