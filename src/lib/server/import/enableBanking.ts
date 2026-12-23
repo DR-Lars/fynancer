@@ -10,11 +10,15 @@ import { emptyToNull, extractStructuredReference, joinText, normalizeIban } from
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
-/** "12.34" / "-12.34" (API amounts use a dot and no thousands separator) → cents. */
+/**
+ * "12.34" / "-12.34" / "219.350" (API amounts use a dot, no thousands separator, and some
+ * banks send more than two decimals) → cents, rounded half away from zero.
+ */
 export function apiAmountCents(amount: string): number {
-	const m = /^([+-])?(\d+)(?:\.(\d{1,2}))?$/.exec(amount.trim());
+	const m = /^([+-])?(\d+)(?:\.(\d+))?$/.exec(amount.trim());
 	if (!m) throw new ImportError(`Invalid amount from the bank: "${amount}"`);
-	const cents = Number(m[2]) * 100 + Number((m[3] ?? '').padEnd(2, '0'));
+	const frac = (m[3] ?? '').padEnd(3, '0');
+	const cents = Number(m[2]) * 100 + Number(frac.slice(0, 2)) + (Number(frac[2]) >= 5 ? 1 : 0);
 	return m[1] === '-' ? -cents : cents;
 }
 

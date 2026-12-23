@@ -66,6 +66,9 @@ describe('Enable Banking mapping', () => {
 	it('reads API amounts', () => {
 		expect(apiAmountCents('12.3')).toBe(1230);
 		expect(apiAmountCents('-0.05')).toBe(-5);
+		expect(apiAmountCents('219.350')).toBe(21935);
+		expect(apiAmountCents('-0.125')).toBe(-13);
+		expect(apiAmountCents('7')).toBe(700);
 		expect(() => apiAmountCents('1,00')).toThrow();
 	});
 
