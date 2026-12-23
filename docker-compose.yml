@@ -34,6 +34,11 @@ services:
       ENABLE_BANKING_APP_ID: ${ENABLE_BANKING_APP_ID:-}
       ENABLE_BANKING_KEY_FILE: ${ENABLE_BANKING_KEY_FILE:-}
       ENABLE_BANKING_PRIVATE_KEY: ${ENABLE_BANKING_PRIVATE_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_EMBED_MODEL: ${AI_EMBED_MODEL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      MCP_TOKEN: ${MCP_TOKEN:-}
     # For ENABLE_BANKING_KEY_FILE=/run/secrets/enablebanking.pem:
     # volumes:
     #   - ./enablebanking.pem:/run/secrets/enablebanking.pem:ro
