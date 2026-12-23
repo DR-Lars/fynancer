@@ -85,6 +85,7 @@ import {
 	syncConnection
 } from '../src/lib/server/services/bankSync';
 import { EnableBankingClient } from '../src/lib/server/services/enableBanking';
+import { callTool, TOOLS, inputSchema } from '../src/lib/server/ai/tools';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -979,5 +980,36 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		await db.execute(sql`update transactions set twin_hash = null`);
 		await db.execute(sql`delete from bank_connections`);
 		await refreshDerived(db);
+	});
+
+	it('answers every AI tool read-only, with euros instead of cents', async () => {
+		for (const t of TOOLS) {
+			expect(inputSchema(t)).toMatchObject({ type: 'object' });
+			const args =
+				t.name === 'compare_periods'
+					? { aFrom: '2026-01-01', aTo: '2026-03-31', bFrom: '2026-04-01', bTo: '2026-06-30' }
+					: {};
+			const r = await callTool(db, t.name, args);
+			expect(r.ok, `${t.name}: ${r.text}`).toBe(true);
+			expect(r.text).not.toMatch(/Cents"/);
+		}
+		const found = JSON.parse(
+			(await callTool(db, 'find_transactions', { category: 'uncategorised', limit: 3 })).text
+		);
+		expect(found.rows.length).toBeLessThanOrEqual(3);
+		expect(typeof found.matching).toBe('number');
+		const bad = await callTool(db, 'find_transactions', { category: 'Nope' });
+		expect(bad).toMatchObject({ ok: false });
+		expect(bad.text).toMatch(/Categories:/);
+		expect((await callTool(db, 'budget_month', { month: 'May' })).text).toMatch(/Invalid/);
+		expect((await callTool(db, 'drop_tables', {})).ok).toBe(false);
+
+		// Writes are impossible inside a tool call.
+		await expect(
+			db.transaction(async (tx) => {
+				await tx.execute(sql`set transaction read only`);
+				await tx.execute(sql`delete from alerts`);
+			})
+		).rejects.toMatchObject({ cause: expect.objectContaining({ code: '25006' }) }); // read_only_sql_transaction
 	});
 });
