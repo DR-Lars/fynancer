@@ -23,6 +23,11 @@ const PUBLIC_PATHS = ['/login'];
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const cfg = config();
+	// The MCP endpoint has its own bearer token (MCP_TOKEN), not the login cookie.
+	if (event.url.pathname === '/mcp') {
+		event.locals.authenticated = false;
+		return resolve(event);
+	}
 	if (!cfg.APP_PASSWORD) {
 		event.locals.authenticated = true;
 		return resolve(event);

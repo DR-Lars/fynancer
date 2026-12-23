@@ -22,6 +22,8 @@ const schema = z
 		ENABLE_BANKING_APP_ID: z.string().optional(),
 		ENABLE_BANKING_PRIVATE_KEY: z.string().optional(),
 		ENABLE_BANKING_KEY_FILE: z.string().optional(),
+		/** Bearer token for the MCP endpoint /mcp (5.2). Unset = endpoint off. At least 32 characters. */
+		MCP_TOKEN: z.string().min(32).optional(),
 		/** Only for testing against a stand-in API. */
 		ENABLE_BANKING_API_URL: z.string().url().optional()
 	})
