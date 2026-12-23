@@ -22,6 +22,14 @@ const schema = z
 		ENABLE_BANKING_APP_ID: z.string().optional(),
 		ENABLE_BANKING_PRIVATE_KEY: z.string().optional(),
 		ENABLE_BANKING_KEY_FILE: z.string().optional(),
+		/**
+		 * Local AI (phase 5): an OpenAI-compatible API, e.g. Ollama at http://drodysseus:11434/v1.
+		 * AI_MODEL must support tool calling (e.g. qwen3:14b); AI_EMBED_MODEL for 5.4.
+		 */
+		AI_BASE_URL: z.string().url().optional(),
+		AI_MODEL: z.string().optional(),
+		AI_EMBED_MODEL: z.string().optional(),
+		AI_API_KEY: z.string().optional(),
 		/** Bearer token for the MCP endpoint /mcp (5.2). Unset = endpoint off. At least 32 characters. */
 		MCP_TOKEN: z.string().min(32).optional(),
 		/** Only for testing against a stand-in API. */

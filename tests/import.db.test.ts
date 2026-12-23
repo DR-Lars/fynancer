@@ -86,6 +86,7 @@ import {
 } from '../src/lib/server/services/bankSync';
 import { EnableBankingClient } from '../src/lib/server/services/enableBanking';
 import { callTool, TOOLS, inputSchema } from '../src/lib/server/ai/tools';
+import { getChat, runChat, type ChatEvent } from '../src/lib/server/ai/chat';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -1011,5 +1012,74 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 				await tx.execute(sql`delete from alerts`);
 			})
 		).rejects.toMatchObject({ cause: expect.objectContaining({ code: '25006' }) }); // read_only_sql_transaction
+	});
+
+	it('answers a chat question through the tools and keeps the conversation', async () => {
+		const requests: { messages: { role: string; content: string | null }[] }[] = [];
+		const fetchImpl = (async (_u: string, init: RequestInit) => {
+			const body = JSON.parse(String(init.body));
+			requests.push(body);
+			const last = body.messages.at(-1);
+			const chunks =
+				last.role === 'user'
+					? [
+							{
+								choices: [
+									{
+										delta: {
+											tool_calls: [
+												{ index: 0, id: 't1', function: { name: 'pension_year', arguments: '{}' } },
+												{ index: 1, id: 't2', function: { name: 'nope', arguments: '{}' } }
+											]
+										}
+									}
+								]
+							}
+						]
+					: [{ choices: [{ delta: { content: 'You paid € 393,75.' } }] }];
+			return new Response(chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join(''), {
+				status: 200
+			});
+		}) as unknown as typeof fetch;
+		const events: ChatEvent[] = [];
+		const cfg = { baseUrl: 'http://llm.test/v1', model: 'm' };
+		const id = await runChat(db, cfg, {
+			chatId: null,
+			question: 'How much pension savings this year?',
+			onEvent: (e) => events.push(e),
+			fetchImpl
+		});
+		expect(events.map((e) => e.type)).toEqual([
+			'chat',
+			'tool',
+			'tool_done',
+			'tool',
+			'tool_done',
+			'text',
+			'done'
+		]);
+		expect(
+			events.filter((e) => e.type === 'tool_done').map((e) => (e as { ok: boolean }).ok)
+		).toEqual([true, false]);
+		const tools = requests[1].messages.filter((m) => m.role === 'tool');
+		expect(tools[0].content).toMatch(/paidEur/);
+		expect(tools[1].content).toMatch(/Unknown tool/);
+
+		// A follow-up sends the earlier question and answer, not the tool traffic.
+		await runChat(db, cfg, {
+			chatId: id,
+			question: 'And last year?',
+			onEvent: () => {},
+			fetchImpl
+		});
+		expect(requests[2].messages.map((m) => m.role)).toEqual([
+			'system',
+			'user',
+			'assistant',
+			'user'
+		]);
+		const c = await getChat(db, id);
+		expect(c!.chat.title).toBe('How much pension savings this year?');
+		expect(c!.messages.filter((m) => m.role === 'tool' && m.isError)).toHaveLength(2);
 	});
 });

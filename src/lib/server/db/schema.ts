@@ -716,3 +716,34 @@ export const bankConnectionAccounts = pgTable(
 	},
 	(t) => [index('bank_connection_accounts_conn_idx').on(t.connectionId)]
 );
+
+// ---------------------------------------------------------------------------
+// AI chat (phase 5.3)
+// ---------------------------------------------------------------------------
+
+export const chats = pgTable('chats', {
+	id: serial('id').primaryKey(),
+	title: text('title').notNull(),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/** Messages in the OpenAI chat format: user, assistant (maybe with tool calls) and tool results. */
+export const chatMessages = pgTable(
+	'chat_messages',
+	{
+		id: serial('id').primaryKey(),
+		chatId: integer('chat_id')
+			.notNull()
+			.references(() => chats.id, { onDelete: 'cascade' }),
+		role: text('role').notNull(),
+		content: text('content'),
+		toolCalls: jsonb('tool_calls'),
+		toolCallId: text('tool_call_id'),
+		toolName: text('tool_name'),
+		/** A tool result that was an error. */
+		isError: boolean('is_error').notNull().default(false),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [index('chat_messages_chat_idx').on(t.chatId, t.id)]
+);

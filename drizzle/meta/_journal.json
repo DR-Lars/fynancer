@@ -85,6 +85,13 @@
       "when": 1797983127913,
       "tag": "0011_bank_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797987833640,
+      "tag": "0012_ai_chat",
+      "breakpoints": true
     }
   ]
 }

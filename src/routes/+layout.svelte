@@ -16,6 +16,7 @@
 		{ href: '/shared', label: 'Shared' },
 		{ href: '/documents', label: 'Documents' },
 		{ href: '/reports', label: 'Reports' },
+		{ href: '/chat', label: 'Chat' },
 		{ href: '/recurring', label: 'Recurring' },
 		{ href: '/forecast', label: 'Forecast' },
 		{ href: '/net-worth', label: 'Net worth' }
