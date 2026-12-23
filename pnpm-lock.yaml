@@ -12,8 +12,8 @@ importers:
         specifier: ^1.32.3
         version: 1.32.3(zod@4.6.7)
       csv-parse:
-        specifier: ^6.1.0
-        version: 6.2.1
+        specifier: ^7.0.2
+        version: 7.0.3
       dotenv:
         specifier: ^17.2.2
         version: 17.4.2
@@ -1060,8 +1060,8 @@ packages:
     engines: {node: '>=4'}
     hasBin: true
 
-  csv-parse@6.2.1:
-    resolution: {integrity: sha512-LRLMV+UCyfMokp8Wb411duBf1gaBKJfOfBWU9eHMJ+b+cJYZsNu3AFmjJf3+yPGd59Exz1TsMjaSFyxnYB9+IQ==}
+  csv-parse@7.0.3:
+    resolution: {integrity: sha512-YFd3QM/yo17vH91L1IOZuvl09zM0zEEtdfTcOCKWcMdM++MNaQSyp09slXyFCLaPXvHstQFx/xC8myiFHSMUvw==}
 
   debug@4.4.3:
     resolution: {integrity: sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==}
@@ -2642,7 +2642,7 @@ snapshots:
 
   cssesc@3.0.0: {}
 
-  csv-parse@6.2.1: {}
+  csv-parse@7.0.3: {}
 
   debug@4.4.3:
     dependencies:
