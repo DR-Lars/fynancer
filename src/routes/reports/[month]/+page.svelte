@@ -79,6 +79,32 @@
 	shared costs counts.
 </p>
 
+{#if data.report.aiSummary}
+	<section class="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-relaxed">
+		{#each data.report.aiSummary.split(/\n\s*\n/) as p, i (i)}<p class="mb-2 last:mb-0">
+				{p.replace(/\*\*/g, '')}
+			</p>{/each}
+		<p class="mt-2 text-xs text-slate-400">
+			Written by {data.report.aiSummaryModel} from the figures below; check them before you act on it.
+		</p>
+	</section>
+{/if}
+{#if data.aiModel}
+	<form method="POST" action="?/summary" use:enhance={() => act()} class="mb-6 print:hidden">
+		<button
+			class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
+			disabled={busy}
+			>{busy
+				? 'Working…'
+				: data.report.aiSummary
+					? 'Write the summary again'
+					: 'Write a summary'}</button
+		>
+		{#if form && 'aiError' in form}<span class="ml-2 text-sm text-red-700">{form.aiError}</span
+			>{/if}
+	</form>
+{/if}
+
 <div class="mb-6 grid gap-4 sm:grid-cols-4">
 	{#each [['Income', r.totals.incomeCents, r.previous.incomeCents], ['Spending', -r.totals.expenseCents, -r.previous.expenseCents]] as [label, now, before] (label)}
 		<div class="rounded-xl border border-slate-200 bg-white p-4">

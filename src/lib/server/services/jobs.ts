@@ -19,6 +19,7 @@ import type { EnableBankingClient } from './enableBanking';
 import type { LlmConfig } from '../ai/llm';
 import { embedTransactions } from '../ai/embeddings';
 import { suggestWithLlm } from '../ai/categorize';
+import { writeReportSummary, type SummaryLanguage } from '../ai/reportSummary';
 
 export interface EmailSettings {
 	/** Recipient(s), comma separated. */
@@ -29,21 +30,28 @@ export interface EmailSettings {
 	alertsEnabled: boolean;
 	/** Only alerts first seen after this moment (when alert emails were switched on). */
 	alertsSince: string;
+	/** Language of the AI summary on the monthly report (5.5). */
+	summaryLanguage: SummaryLanguage;
 }
 
 export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
 	to: '',
 	reportEnabled: false,
 	alertsEnabled: false,
-	alertsSince: ''
+	alertsSince: '',
+	summaryLanguage: 'en'
 };
 
 export const emailSettings = (db: Db) => getSettings(db, 'email', DEFAULT_EMAIL_SETTINGS);
 
-export async function saveEmailSettings(db: Db, s: Omit<EmailSettings, 'alertsSince'>) {
+export async function saveEmailSettings(
+	db: Db,
+	s: Omit<EmailSettings, 'alertsSince' | 'summaryLanguage'> & { summaryLanguage?: SummaryLanguage }
+) {
 	const old = await emailSettings(db);
 	await saveSettings(db, 'email', {
 		...s,
+		summaryLanguage: s.summaryLanguage ?? old.summaryLanguage,
 		to: s.to.trim(),
 		// Switching alert emails on starts from now: no flood of older alerts.
 		alertsSince:
@@ -67,7 +75,8 @@ export interface JobContext {
 export async function emailReport(db: Db, month: string, to: string, ctx: JobContext) {
 	const r = (await getReport(db, month)) ?? { content: await generateReport(db, month) };
 	try {
-		await sendMail(ctx.mail, to, renderReportEmail(r.content, ctx.appUrl), ctx.fetchImpl);
+		const summary = 'aiSummary' in r ? r.aiSummary : null;
+		await sendMail(ctx.mail, to, renderReportEmail(r.content, ctx.appUrl, summary), ctx.fetchImpl);
 		await markReportEmailed(db, month, { to });
 	} catch (e) {
 		if (e instanceof MailError) await markReportEmailed(db, month, { error: e.message });
@@ -99,6 +108,7 @@ export async function runJobs(db: Db, now: Date, ctx: JobContext) {
 		synced?: number;
 		syncedRows?: number;
 		syncErrors?: string[];
+		reportSummary?: boolean;
 		embedded?: number;
 		aiSuggested?: number;
 		aiError?: string;
@@ -150,6 +160,15 @@ export async function runJobs(db: Db, now: Date, ctx: JobContext) {
 		if (r && r.inMonth > 0 && (covered || now.getUTCDate() >= 15)) {
 			await generateReport(db, month, true);
 			out.report = month;
+			// 5.5: a written summary first, so it goes out with the email.
+			if (ctx.llm?.model) {
+				try {
+					await writeReportSummary(db, ctx.llm, month, settings.summaryLanguage, ctx.fetchImpl);
+					out.reportSummary = true;
+				} catch (e) {
+					out.aiError = (e as Error).message;
+				}
+			}
 			if (settings.reportEnabled && canMail) {
 				try {
 					await emailReport(db, month, settings.to, ctx);

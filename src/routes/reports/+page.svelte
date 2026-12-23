@@ -129,6 +129,18 @@
 					></span
 				>
 			</label>
+			{#if data.aiModel}
+				<label class="flex items-center gap-2">
+					<span>AI summary in</span>
+					<select name="summaryLanguage" class="rounded-md border-slate-300 py-1 text-sm">
+						<option value="en" selected={data.email.summaryLanguage === 'en'}>English</option>
+						<option value="nl" selected={data.email.summaryLanguage === 'nl'}>Dutch</option>
+					</select>
+					<span class="text-xs text-slate-400">written by {data.aiModel} with each new report</span>
+				</label>
+			{:else}
+				<input type="hidden" name="summaryLanguage" value={data.email.summaryLanguage} />
+			{/if}
 			<div class="flex items-center gap-3">
 				<button class="rounded-md bg-slate-900 px-3 py-1.5 text-white">Save</button>
 				{#if form && 'emailSaved' in form}<span class="text-xs text-emerald-700">Saved.</span>{/if}

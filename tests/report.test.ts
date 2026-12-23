@@ -67,6 +67,13 @@ describe('report email', () => {
 		expect(e.text).toContain('Tom: owes you');
 		expect(e.text).toContain('Food <script> +€');
 	});
+	it('puts the AI summary first, escaped', () => {
+		const e = renderReportEmail(report, null, 'You spent **less**.\n\n<b>Watch</b> KBC.');
+		expect(e.html.indexOf('You spent less.')).toBeLessThan(e.html.indexOf('Overview'));
+		expect(e.html).toContain('&lt;b&gt;Watch&lt;/b&gt;');
+		expect(e.text).toContain('You spent less.\n\n<b>Watch</b> KBC.');
+	});
+
 	it('says when the data is incomplete', () => {
 		const e = renderReportEmail({ ...report, complete: false, dataUntil: '2026-11-20' });
 		expect(e.text).toContain('Incomplete');

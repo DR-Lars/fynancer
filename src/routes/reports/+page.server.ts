@@ -18,7 +18,8 @@ export const load: PageServerLoad = async () => {
 		months,
 		email,
 		mailReady: mailConfigured(ctx.mail),
-		mailFrom: ctx.mail.from ?? null
+		mailFrom: ctx.mail.from ?? null,
+		aiModel: ctx.llm?.model ?? null
 	};
 };
 
@@ -34,7 +35,8 @@ export const actions: Actions = {
 		await saveEmailSettings(db(), {
 			to: String(f.get('to') ?? ''),
 			reportEnabled: f.get('reportEnabled') === 'on',
-			alertsEnabled: f.get('alertsEnabled') === 'on'
+			alertsEnabled: f.get('alertsEnabled') === 'on',
+			summaryLanguage: f.get('summaryLanguage') === 'nl' ? 'nl' : 'en'
 		});
 		return { emailSaved: true };
 	},

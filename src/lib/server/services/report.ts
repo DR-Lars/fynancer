@@ -237,7 +237,8 @@ export async function generateReport(db: Db, month: string, automatic = false) {
 		.values({ month, content, automatic })
 		.onConflictDoUpdate({
 			target: reports.month,
-			set: { content, generatedAt: new Date(), automatic }
+			// The written summary belongs to the old figures.
+			set: { content, generatedAt: new Date(), automatic, aiSummary: null, aiSummaryModel: null }
 		});
 	return content;
 }

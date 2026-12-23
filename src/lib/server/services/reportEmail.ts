@@ -70,12 +70,28 @@ ${link ? `<p style="margin:24px 0 0"><a href="${escapeHtml(link)}" style="color:
 }
 
 /** The monthly report as an email. `appUrl` (e.g. https://fynancer.example) adds a link. */
-export function renderReportEmail(r: MonthlyReport, appUrl?: string | null): Email {
+export function renderReportEmail(
+	r: MonthlyReport,
+	appUrl?: string | null,
+	summary?: string | null
+): Email {
 	const title = `Fynancer · ${monthLabel(r.month)}`;
 	const intro = r.complete
 		? `Data up to ${formatDate(r.dataUntil!)}.`
 		: `Incomplete: imported data only goes up to ${r.dataUntil ? formatDate(r.dataUntil) : 'nothing yet'}.`;
 	const parts: { html: string; text: string }[] = [];
+
+	if (summary?.trim()) {
+		const paras = summary
+			.trim()
+			.split(/\n\s*\n/)
+			.map((p) => p.replace(/\*\*|__/g, '').trim())
+			.filter(Boolean);
+		parts.push({
+			html: `<div style="font-size:14px;line-height:1.5;color:#0f172a;background:#f8fafc;border-radius:8px;padding:12px 14px;margin:0 0 16px">${paras.map((p) => `<p style="margin:0 0 8px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')}</div>`,
+			text: `\n${paras.join('\n\n')}\n`
+		});
+	}
 
 	parts.push(
 		section('Overview', [

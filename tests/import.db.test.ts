@@ -89,6 +89,7 @@ import { callTool, TOOLS, inputSchema } from '../src/lib/server/ai/tools';
 import { getChat, runChat, type ChatEvent } from '../src/lib/server/ai/chat';
 import { embedTransactions } from '../src/lib/server/ai/embeddings';
 import { suggestWithLlm } from '../src/lib/server/ai/categorize';
+import { writeReportSummary } from '../src/lib/server/ai/reportSummary';
 
 const url = process.env.TEST_DATABASE_URL;
 const fixture = (name: string) =>
@@ -1155,5 +1156,46 @@ describe.skipIf(!url)('import into PostgreSQL', () => {
 		await db.execute(sql`delete from transactions where dedup_hash like 'test:%'`);
 		await db.execute(sql`delete from ai_suggestions`);
 		await refreshDerived(db);
+	});
+
+	it('writes a summary for the monthly report and emails it along', async () => {
+		const month = (await listReports(db))[0].month;
+		const prompts: string[] = [];
+		const llmFetch = (async (_u: string, init: RequestInit) => {
+			prompts.push(JSON.parse(String(init.body)).messages[0].content);
+			const text = 'Je gaf minder uit dan vorige maand.';
+			return new Response(
+				`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`
+			);
+		}) as unknown as typeof fetch;
+		const cfg = { baseUrl: 'http://llm.test/v1', model: 'qwen' };
+		await writeReportSummary(db, cfg, month, 'nl', llmFetch);
+		expect(prompts[0]).toMatch(/in Dutch/);
+		expect(prompts[0]).not.toMatch(/Cents"/);
+		expect((await getReport(db, month))!).toMatchObject({
+			aiSummary: 'Je gaf minder uit dan vorige maand.',
+			aiSummaryModel: 'qwen'
+		});
+		// Making the report again drops the summary of the old figures.
+		await generateReport(db, month);
+		expect((await getReport(db, month))!.aiSummary).toBeNull();
+
+		// The monthly job writes it before emailing.
+		const sent: string[] = [];
+		const fetchImpl = (async (u: string, init: RequestInit) => {
+			if (u.startsWith('http://llm.test')) return llmFetch(u, init);
+			sent.push(JSON.parse(String(init.body)).plain_body);
+			return Response.json({ status: 'success', data: {} });
+		}) as unknown as typeof fetch;
+		await db.execute(sql`delete from reports where month = ${month}`);
+		const next = new Date(Date.parse(month + '-01T00:00:00Z'));
+		next.setUTCMonth(next.getUTCMonth() + 1, 16);
+		const r = await runJobs(db, next, {
+			mail: { postalUrl: 'https://postal.test', apiKey: 'k', from: 'f@example.com' },
+			fetchImpl,
+			llm: { ...cfg, embedModel: undefined }
+		});
+		expect(r).toMatchObject({ report: month, reportSummary: true });
+		expect(sent.find((b) => b.includes('Je gaf minder uit'))).toBeTruthy();
 	});
 });

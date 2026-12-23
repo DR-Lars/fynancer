@@ -675,7 +675,10 @@ export const reports = pgTable('reports', {
 	automatic: boolean('automatic').notNull().default(false),
 	emailedAt: timestamp('emailed_at', { withTimezone: true }),
 	emailedTo: text('emailed_to'),
-	emailError: text('email_error')
+	emailError: text('email_error'),
+	/** Written summary by the local model (5.5); cleared when the report is made again. */
+	aiSummary: text('ai_summary'),
+	aiSummaryModel: text('ai_summary_model')
 });
 
 // ---------------------------------------------------------------------------
