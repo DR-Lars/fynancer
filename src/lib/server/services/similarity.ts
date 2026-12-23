@@ -99,9 +99,9 @@ interface Prepared extends Example {
 }
 
 /** Cosine similarity at or below this counts as unrelated text… */
-export const EMBED_FLOOR = 0.55;
+export const EMBED_FLOOR = 0.7;
 /** …and at or above this as the same text. */
-export const EMBED_FULL = 0.9;
+export const EMBED_FULL = 0.95;
 
 /** Embedding cosine similarity → 0–1 text similarity. */
 export function embedText(cos: number | undefined): number {
